@@ -270,6 +270,12 @@ Open `achievements.log` in the data folder. The first lines say which folder the
 | Medals instead of pictures | An `achievements` folder from version 2.x sits in `mods` without icons. Delete it |
 | `?` on the 100% tab | The mod cannot read that count. It does not mean zero |
 
+### Known issues
+
+| Issue | Status | Workaround |
+|---|---|---|
+| The list key and pad buttons do nothing while another mod shows a full-screen overlay (for example ViceHook with Kerosene's crosshair on). The mod takes the overlay for the game window and thinks the game is not in focus. | Fix in progress ([#3](https://github.com/Sumo1433/SumoNoir-Achievements/issues/3)). Found and traced to the cause by [@giosci1994](https://github.com/giosci1994), thank you! | In Kerosene, set the crosshair to "Only When Aiming", or turn the overlay off for a few seconds before opening the list |
+
 ## Custom packs and translations
 
 <details>
