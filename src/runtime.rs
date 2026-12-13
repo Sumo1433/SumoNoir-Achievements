@@ -111,11 +111,26 @@ unsafe extern "system" fn wndproc(h: HANDLE, m: u32, w: usize, l: isize) -> isiz
     DefWindowProcW(h, m, w, l)
 }
 
+const GWL_EXSTYLE: i32 = -20;
+
+/// Another mod's overlay over the game (ViceHook's, for one): click-through or a tool window, as
+/// big as the game and above it, so it would win the size contest and the game would never seem
+/// focused.
+fn overlay(ex_style: u32) -> bool {
+    const WS_EX_TRANSPARENT: u32 = 0x20;
+    const WS_EX_TOOLWINDOW: u32 = 0x80;
+    ex_style & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW) != 0
+}
+
 unsafe extern "system" fn pick(h: HANDLE, best: isize) -> i32 {
     let best = &mut *(best as *mut (HANDLE, i64));
     let mut pid = 0;
     GetWindowThreadProcessId(h, &mut pid);
-    if pid != GetCurrentProcessId() || IsWindowVisible(h) == 0 || (*std::ptr::addr_of!(OURS)).contains(&(h as usize)) {
+    if pid != GetCurrentProcessId()
+        || IsWindowVisible(h) == 0
+        || (*std::ptr::addr_of!(OURS)).contains(&(h as usize))
+        || overlay(GetWindowLongW(h, GWL_EXSTYLE) as u32)
+    {
         return 1;
     }
     let mut r = RECT::default();
@@ -133,6 +148,45 @@ fn game_window() -> HANDLE {
     best.0
 }
 
+unsafe extern "system" fn collect(h: HANDLE, out: isize) -> i32 {
+    let out = &mut *(out as *mut Vec<HANDLE>);
+    let mut pid = 0;
+    GetWindowThreadProcessId(h, &mut pid);
+    if pid == GetCurrentProcessId()
+        && IsWindowVisible(h) != 0
+        && !(*std::ptr::addr_of!(OURS)).contains(&(h as usize))
+        && overlay(GetWindowLongW(h, GWL_EXSTYLE) as u32)
+    {
+        out.push(h);
+    }
+    1
+}
+
+/// Other mods' overlays shown over the game now (ViceHook's, with Kerosene's crosshair on).
+fn overlays() -> Vec<HANDLE> {
+    let mut out = Vec::new();
+    unsafe { EnumWindows(collect, &mut out as *mut _ as isize) };
+    out
+}
+
+/// While the list is open, other mods' overlays are put away: two windows that both stay on top
+/// take turns, and the crosshair blinks over the list. Async, as their threads may not answer.
+/// ViceHook shows its overlay again only after hiding it itself, so it stays away until put back.
+fn hide(windows: &[HANDLE]) {
+    for h in windows {
+        unsafe { ShowWindowAsync(*h, 0) };
+    }
+}
+
+fn put_back(windows: &mut Vec<HANDLE>) {
+    for h in windows.drain(..) {
+        if unsafe { IsWindow(h) } != 0 {
+            // shown, not activated
+            unsafe { ShowWindowAsync(h, 8) };
+        }
+    }
+}
+
 /// The game window's client area in screen pixels.
 fn client(h: HANDLE) -> Option<RECT> {
     unsafe {
@@ -146,6 +200,8 @@ fn client(h: HANDLE) -> Option<RECT> {
         (r.bottom > 100).then(|| RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
     }
 }
+
+const TOPMOST: HANDLE = -1isize as HANDLE;
 
 /// Shows `c` in the layered window `win` at (x, y) with opacity `alpha`.
 fn present(win: HANDLE, after: HANDLE, c: &[u32], cw: usize, ch: usize, (x, y): (i32, i32), alpha: u8) {
@@ -163,7 +219,7 @@ fn present(win: HANDLE, after: HANDLE, c: &[u32], cw: usize, ch: usize, (x, y): 
             let size = SIZE { cx: cw as i32, cy: ch as i32 };
             let src = POINT::default();
             UpdateLayeredWindow(win, std::ptr::null_mut(), &pos, &size, dc, &src, 0, &blend, 2);
-            // topmost (or just under `after`, so the toast and the list never take turns on top), no move/size/activate, show
+            // on top of the topmost windows (the toast is shown after the list, so it stays over it), no move/size/activate, show
             SetWindowPos(win, after, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x40);
             SelectObject(dc, old);
             DeleteObject(bmp);
@@ -359,6 +415,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     // the same for the pad buttons: bits so far, let go, started
     let mut pad_capture: Option<(u16, bool, Instant)> = None;
     let mut list_open = false;
+    // the list is up, and the other mods' overlays put away meanwhile
+    let mut list_shown = false;
+    let mut hidden: Vec<HANDLE> = Vec::new();
     // after closing, the game keeps seeing nothing until the closing press is let go
     let mut release_guard = false;
     let mut dirty = false;
@@ -382,6 +441,13 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         if game.is_null() || last_find.elapsed() > Duration::from_secs(3) {
             game = game_window();
             last_find = Instant::now();
+            crate::block::sdl(&log);
+            // one shown since (ViceHook's, when a plugin starts drawing) is put away too
+            if list_shown {
+                let more: Vec<HANDLE> = overlays();
+                hide(&more);
+                hidden.extend(more);
+            }
         }
 
         let mut changed = false;
@@ -670,6 +736,13 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
 
         release_guard &= b != 0 || keys.iter().any(|k| *k);
         crate::block::set((list_open || release_guard) && focused);
+        if list_open && focused && !list_shown {
+            hidden = overlays();
+            hide(&hidden);
+        } else if !(list_open && focused) && list_shown {
+            put_back(&mut hidden);
+        }
+        list_shown = list_open && focused;
 
         // list
         match (list_open && focused, rect) {
@@ -708,7 +781,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let c: Canvas = skin::list(cfg.theme, lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
-                present(list_win, toast_win, &c.bgra(), c.w, c.h, (x, y), 255);
+                present(list_win, TOPMOST, &c.bgra(), c.w, c.h, (x, y), 255);
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
                 if st.motion.changed_at == now {
                     st.motion.changed_at += t_draw.elapsed().as_secs_f32();
@@ -778,7 +851,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                         }
                         Theme::Xbox => {}
                     }
-                    present(toast_win, -1isize as HANDLE, px, w, h, (x, y), (a.clamp(0.0, 1.0) * 255.0) as u8);
+                    present(toast_win, TOPMOST, px, w, h, (x, y), (a.clamp(0.0, 1.0) * 255.0) as u8);
                 }
                 _ => {
                     unsafe { ShowWindow(toast_win, 0) };
@@ -841,6 +914,14 @@ mod tests {
         }
         assert_eq!(env_path(Some(r#" "D:\Larp\data" "#)), Some(PathBuf::from(r"D:\Larp\data")));
         assert_eq!(env_path(Some(r"..\data")), Some(PathBuf::from(r"..\data")));
+    }
+
+    #[test]
+    fn skips_overlays_when_looking_for_the_game() {
+        // a plain game window (WS_OVERLAPPEDWINDOW's extended styles), a click-through layered overlay, a tool window
+        assert!(!overlay(0x100));
+        assert!(overlay(0x8_0000 | 0x20 | 0x8));
+        assert!(overlay(0x80));
     }
 
     #[test]

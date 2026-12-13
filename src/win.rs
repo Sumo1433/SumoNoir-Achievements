@@ -161,6 +161,9 @@ extern "system" {
     pub fn EnumWindows(cb: unsafe extern "system" fn(HANDLE, isize) -> i32, l: isize) -> i32;
     pub fn GetWindowThreadProcessId(h: HANDLE, pid: *mut u32) -> u32;
     pub fn IsWindowVisible(h: HANDLE) -> i32;
+    pub fn GetWindowLongW(h: HANDLE, index: i32) -> i32;
+    pub fn ShowWindowAsync(h: HANDLE, cmd: i32) -> i32;
+    pub fn IsWindow(h: HANDLE) -> i32;
     pub fn IsIconic(h: HANDLE) -> i32;
     pub fn GetClientRect(h: HANDLE, r: *mut RECT) -> i32;
     pub fn ClientToScreen(h: HANDLE, p: *mut POINT) -> i32;
