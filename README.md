@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.1.0-b88cf0" alt="Version 3.1.0"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.1.1-b88cf0" alt="Version 3.1.1"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
@@ -19,7 +19,7 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 | **1.0** | The idea: Xbox-style unlock notifications and a progress list, with the achievement icons built into the DLL. |
 | **2.0 and 2.1** | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
 | **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, a 100% tab with the game's checklist, and everything in one DLL again: names, descriptions and icons. |
-| **3.1** | The 100% tab reads the game itself: every checklist line has its count, and the share at the top is the loaded game's. Tabs switch smoothly. |
+| **3.1** | The 100% tab reads the game itself: every checklist line has its count, and the share at the top is the loaded game's. Tabs switch smoothly. 3.1.1 gets along with ViceHook and Kerosene. |
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -141,13 +141,13 @@ The mod needs a port that loads DLLs from a `mods` folder and runs the game's ow
 | Port | Version checked | Mods folder |
 |---|---|---|
 | larp | 1.3.0, 1.3.1 | `Larp\mods`, or `mods` beside `larp.exe` |
-| Vodka | 0.5.5 | `mods` beside `vodka.exe` |
+| Vodka | 0.5.5, 0.6.3 | `mods` beside `vodka.exe` |
 | MiniXS | 2.1.2 | `mods` beside `MiniXS.exe` |
 | larp-amd | 4.6.1 | `bin\mods`, beside `larp.exe` |
 | victory-bogdy | 2.0.0 | `mods` beside `victory-amd.exe` |
 | JustCity | 0.1.5 | `%LOCALAPPDATA%\JustCity\mods` |
 
-On each of these the mod loads and hears the game. Full play, with the list, notifications and settings, was checked on larp 1.3.0.
+On each of these the mod loads and hears the game. Full play, with the list, notifications and settings, was checked on larp 1.3.0 and Vodka 0.6.3, there also with ViceHook and Kerosene.
 
 This list grows as more ports are checked. If yours is missing and it works, or does not, open an [issue](https://github.com/Sumo1433/SumoNoir-Achievements/issues) with your `achievements.log`.
 
@@ -269,12 +269,6 @@ Open `achievements.log` in the data folder. The first lines say which folder the
 | `is already taken by another mod` | A conflicting mod sits in `mods`. Keep only one |
 | Medals instead of pictures | An `achievements` folder from version 2.x sits in `mods` without icons. Delete it |
 | `?` on the 100% tab | The mod cannot read that count. It does not mean zero |
-
-### Known issues
-
-| Issue | Status | Workaround |
-|---|---|---|
-| The list key and pad buttons do nothing while another mod shows a full-screen overlay (for example ViceHook with Kerosene's crosshair on). The mod takes the overlay for the game window and thinks the game is not in focus. | Fix in progress ([#3](https://github.com/Sumo1433/SumoNoir-Achievements/issues/3)). Found and traced to the cause by [@giosci1994](https://github.com/giosci1994), thank you! | In Kerosene, set the crosshair to "Only When Aiming", or turn the overlay off for a few seconds before opening the list |
 
 ## Custom packs and translations
 

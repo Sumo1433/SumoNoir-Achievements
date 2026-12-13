@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.1 (December 2026)
+
+- The list key and the pad work while another mod shows a full-screen overlay, such as ViceHook with Kerosene's crosshair on: the mod no longer takes the overlay for the game window ([#3](https://github.com/Sumo1433/SumoNoir-Achievements/issues/3), found and traced to the cause by @giosci1994, thank you!).
+- While the list is open, other mods' overlays are put away, so a crosshair no longer shows over the list; they come back when it closes.
+- On Vodka the game no longer gets the pad while the list is open. Vodka reads every pad, Xbox ones too, through SDL3, which the mod now holds as well.
+
 ## 3.1.0 (December 2026)
 
 - 100% tab: every line of the checklist now comes from the game's own stats while it runs, so the lines with no achievement show their count too (underwater discoveries, animals, standard weapons and the rest), and counts go on past an achievement's goal up to the checklist's.
