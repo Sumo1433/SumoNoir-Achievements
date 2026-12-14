@@ -23,6 +23,15 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
+## What's next
+
+- **Design:** a more polished look for the themes, the list and the notifications.
+- **Smoother on weaker PCs:** lighter drawing and animation, so the list stays smooth on modest hardware.
+- **More languages:** achievement names and descriptions in more languages, not only English, Russian, German, French and Chinese.
+- **Playtime:** how long you have played, in the list.
+- **More testing:** on more ports, game builds and saves.
+- **Better statistics:** more checklist lines and counts read from the game, and clearer numbers while the game is still loading.
+
 ## Contents
 
 - **Explore:** [Three themes](#three-themes) · [100% completion](#100-completion)
