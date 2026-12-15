@@ -155,6 +155,7 @@
 | larp-amd | 4.6.1 | `bin\mods`, рядом с `larp.exe` |
 | victory-bogdy | 2.0.0 | `mods` рядом с `victory-amd.exe` |
 | JustCity | 0.1.5 | `%LOCALAPPDATA%\JustCity\mods` |
+| Jaxe | 2026.12.15.1 | `Jaxe\mods` |
 
 На каждом из них мод загружается и слышит игру. Полностью, со списком, плашками и настройками, мод проверен в игре на larp 1.3.0 и Vodka 0.6.3, там же вместе с ViceHook и Kerosene.
 
