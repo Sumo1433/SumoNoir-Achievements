@@ -90,9 +90,56 @@ pub fn choose(mod_setting: Option<&str>, system: &[String]) -> Lang {
         .unwrap_or(Lang::En)
 }
 
+pub struct TimeWords {
+    pub header: &'static str,
+    pub labels: [&'static str; 4],
+    hour: &'static str,
+    minute: &'static str,
+}
+
+impl TimeWords {
+    pub fn duration(&self, ms: u64) -> String {
+        let minutes = ms / 60_000;
+        format!("{} {} {:02} {}", minutes / 60, self.hour, minutes % 60, self.minute)
+    }
+
+    pub fn summary(&self, ms: u64) -> String {
+        format!("{} {}", self.header, self.duration(ms))
+    }
+}
+
+pub fn time_words(lang: Lang) -> TimeWords {
+    use Lang::*;
+    let (header, total, jason, lucia, together, hour, minute) = match lang {
+        En => ("Time played:", "Total", "Jason", "Lucia", "Together", "h", "min"),
+        Ru => ("В игре:", "Всего", "За Джейсона", "За Люсию", "Вместе", "ч", "мин"),
+        Uk => ("У грі:", "Усього", "За Джейсона", "За Люсію", "Разом", "год", "хв"),
+        De => ("Spielzeit:", "Gesamt", "Als Jason", "Als Lucia", "Zusammen", "Std.", "Min."),
+        Fr => ("Temps de jeu :", "Total", "Avec Jason", "Avec Lucia", "Ensemble", "h", "min"),
+        Es => ("Tiempo de juego:", "Total", "Con Jason", "Con Lucia", "Juntos", "h", "min"),
+        It => ("Tempo di gioco:", "Totale", "Con Jason", "Con Lucia", "Insieme", "h", "min"),
+        Pl => ("Czas gry:", "Łącznie", "Jako Jason", "Jako Lucia", "Razem", "godz.", "min"),
+        PtBr => ("Tempo de jogo:", "Total", "Com Jason", "Com Lucia", "Juntos", "h", "min"),
+        Tr => ("Oyun süresi:", "Toplam", "Jason ile", "Lucia ile", "Birlikte", "sa", "dk"),
+        ZhCn => ("游戏时间：", "总计", "杰森", "露西娅", "共同游玩", "小时", "分钟"),
+        ZhTw => ("遊戲時間：", "總計", "傑森", "露西亞", "共同遊玩", "小時", "分鐘"),
+    };
+    TimeWords { header, labels: [total, jason, lucia, together], hour, minute }
+}
+
+#[test]
+fn time_in_game() {
+    assert_eq!(time_words(Lang::Ru).summary(310306611), "В игре: 86 ч 11 мин");
+    for lang in ALL {
+        assert!(time_words(lang).duration(3600000).contains("00"));
+    }
+}
+
 /// Every piece of text the mod shows.
 pub struct Words {
     pub title: &'static str,
+    pub trophies: &'static str,
+    pub trophy_toast: &'static str,
     pub unlocked_toast: &'static str,
     /// "{n} of {m}"
     pub n_of_m: &'static str,
@@ -160,6 +207,8 @@ fn civil(days: u64) -> (i64, u32, u32) {
 
 static EN: Words = Words {
     title: "Achievements",
+    trophies: "Trophies",
+    trophy_toast: "You earned a trophy!",
     unlocked_toast: "Achievement unlocked",
     n_of_m: "{n} of {m}",
     all: "All",
@@ -177,6 +226,8 @@ static EN: Words = Words {
 };
 static RU: Words = Words {
     title: "Достижения",
+    trophies: "Призы",
+    trophy_toast: "Вы получили приз!",
     unlocked_toast: "Достижение получено",
     n_of_m: "{n} из {m}",
     all: "Все",
@@ -194,6 +245,8 @@ static RU: Words = Words {
 };
 static UK: Words = Words {
     title: "Досягнення",
+    trophies: "Трофеї",
+    trophy_toast: "Ви отримали трофей!",
     unlocked_toast: "Досягнення отримано",
     n_of_m: "{n} з {m}",
     all: "Усі",
@@ -211,6 +264,8 @@ static UK: Words = Words {
 };
 static DE: Words = Words {
     title: "Erfolge",
+    trophies: "Trophäen",
+    trophy_toast: "Du hast eine Trophäe erhalten!",
     unlocked_toast: "Erfolg freigeschaltet",
     n_of_m: "{n} von {m}",
     all: "Alle",
@@ -228,6 +283,8 @@ static DE: Words = Words {
 };
 static FR: Words = Words {
     title: "Succès",
+    trophies: "Trophées",
+    trophy_toast: "Vous avez obtenu un trophée !",
     unlocked_toast: "Succès débloqué",
     n_of_m: "{n} sur {m}",
     all: "Tous",
@@ -245,6 +302,8 @@ static FR: Words = Words {
 };
 static ES: Words = Words {
     title: "Logros",
+    trophies: "Trofeos",
+    trophy_toast: "¡Has ganado un trofeo!",
     unlocked_toast: "Logro desbloqueado",
     n_of_m: "{n} de {m}",
     all: "Todos",
@@ -262,6 +321,8 @@ static ES: Words = Words {
 };
 static IT: Words = Words {
     title: "Obiettivi",
+    trophies: "Trofei",
+    trophy_toast: "Hai ottenuto un trofeo!",
     unlocked_toast: "Obiettivo sbloccato",
     n_of_m: "{n} su {m}",
     all: "Tutti",
@@ -279,6 +340,8 @@ static IT: Words = Words {
 };
 static PL: Words = Words {
     title: "Osiągnięcia",
+    trophies: "Trofea",
+    trophy_toast: "Zdobyto trofeum!",
     unlocked_toast: "Odblokowano osiągnięcie",
     n_of_m: "{n} z {m}",
     all: "Wszystkie",
@@ -296,6 +359,8 @@ static PL: Words = Words {
 };
 static PT: Words = Words {
     title: "Conquistas",
+    trophies: "Troféus",
+    trophy_toast: "Você ganhou um troféu!",
     unlocked_toast: "Conquista desbloqueada",
     n_of_m: "{n} de {m}",
     all: "Todas",
@@ -313,6 +378,8 @@ static PT: Words = Words {
 };
 static TR: Words = Words {
     title: "Başarımlar",
+    trophies: "Kupalar",
+    trophy_toast: "Bir kupa kazandın!",
     unlocked_toast: "Başarım açıldı",
     n_of_m: "{n} / {m}",
     all: "Tümü",
@@ -330,6 +397,8 @@ static TR: Words = Words {
 };
 static ZH_CN: Words = Words {
     title: "成就",
+    trophies: "奖杯",
+    trophy_toast: "您获得了一个奖杯！",
     unlocked_toast: "成就已解锁",
     n_of_m: "{n} / {m}",
     all: "全部",
@@ -347,6 +416,8 @@ static ZH_CN: Words = Words {
 };
 static ZH_TW: Words = Words {
     title: "成就",
+    trophies: "獎盃",
+    trophy_toast: "您獲得了一個獎盃！",
     unlocked_toast: "成就已解鎖",
     n_of_m: "{n} / {m}",
     all: "全部",
@@ -448,7 +519,7 @@ static SET_EN: SetWords = SetWords {
     hint_change: "change",
     hint_do: "do",
     theme: "Theme",
-    theme_own: "Own",
+    theme_own: "Vice City Neon",
     language: "Language",
     lang_auto: "As Windows",
     place: "Toast position",
@@ -485,7 +556,7 @@ static SET_RU: SetWords = SetWords {
     hint_change: "изменить",
     hint_do: "выполнить",
     theme: "Тема",
-    theme_own: "Своя",
+    theme_own: "Неон Вайс-Сити",
     language: "Язык",
     lang_auto: "Как в Windows",
     place: "Место плашки",
@@ -522,7 +593,7 @@ static SET_UK: SetWords = SetWords {
     hint_change: "змінити",
     hint_do: "виконати",
     theme: "Тема",
-    theme_own: "Своя",
+    theme_own: "Неон Вайс-Сіті",
     language: "Мова",
     lang_auto: "Як у Windows",
     place: "Місце плашки",
@@ -559,7 +630,7 @@ static SET_DE: SetWords = SetWords {
     hint_change: "ändern",
     hint_do: "ausführen",
     theme: "Design",
-    theme_own: "Eigenes",
+    theme_own: "Vice City Neon",
     language: "Sprache",
     lang_auto: "Wie Windows",
     place: "Position der Meldung",
@@ -596,7 +667,7 @@ static SET_FR: SetWords = SetWords {
     hint_change: "modifier",
     hint_do: "valider",
     theme: "Thème",
-    theme_own: "Le sien",
+    theme_own: "Néon Vice City",
     language: "Langue",
     lang_auto: "Comme Windows",
     place: "Position de l'alerte",
@@ -633,7 +704,7 @@ static SET_ES: SetWords = SetWords {
     hint_change: "cambiar",
     hint_do: "hacer",
     theme: "Tema",
-    theme_own: "Propio",
+    theme_own: "Neón de Vice City",
     language: "Idioma",
     lang_auto: "Como Windows",
     place: "Posición del aviso",
@@ -670,7 +741,7 @@ static SET_IT: SetWords = SetWords {
     hint_change: "cambia",
     hint_do: "esegui",
     theme: "Tema",
-    theme_own: "Proprio",
+    theme_own: "Neon Vice City",
     language: "Lingua",
     lang_auto: "Come Windows",
     place: "Posizione dell'avviso",
@@ -707,7 +778,7 @@ static SET_PL: SetWords = SetWords {
     hint_change: "zmień",
     hint_do: "wykonaj",
     theme: "Motyw",
-    theme_own: "Własny",
+    theme_own: "Neon Vice City",
     language: "Język",
     lang_auto: "Jak w Windows",
     place: "Miejsce powiadomienia",
@@ -744,7 +815,7 @@ static SET_PT: SetWords = SetWords {
     hint_change: "mudar",
     hint_do: "fazer",
     theme: "Tema",
-    theme_own: "Próprio",
+    theme_own: "Neon Vice City",
     language: "Idioma",
     lang_auto: "Como o Windows",
     place: "Posição do aviso",
@@ -781,7 +852,7 @@ static SET_TR: SetWords = SetWords {
     hint_change: "değiştir",
     hint_do: "uygula",
     theme: "Tema",
-    theme_own: "Kendi",
+    theme_own: "Vice City Neon",
     language: "Dil",
     lang_auto: "Windows'taki gibi",
     place: "Bildirim yeri",
@@ -818,7 +889,7 @@ static SET_ZH_CN: SetWords = SetWords {
     hint_change: "更改",
     hint_do: "执行",
     theme: "主题",
-    theme_own: "默认",
+    theme_own: "罪城霓虹",
     language: "语言",
     lang_auto: "跟随 Windows",
     place: "通知位置",
@@ -855,7 +926,7 @@ static SET_ZH_TW: SetWords = SetWords {
     hint_change: "變更",
     hint_do: "執行",
     theme: "主題",
-    theme_own: "預設",
+    theme_own: "罪城霓虹",
     language: "語言",
     lang_auto: "跟隨 Windows",
     place: "通知位置",

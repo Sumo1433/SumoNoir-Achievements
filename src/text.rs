@@ -261,6 +261,10 @@ thread_local! {
 }
 
 pub fn width(s: &str, px: f32, weight: u16) -> f32 {
+    // An empty UTF-16 vector has no readable address to pass to DrawTextW.
+    if s.is_empty() {
+        return 0.0;
+    }
     WIDTHS.with(|cache| {
         let mut cache = cache.borrow_mut();
         let key = (s.to_string(), px.to_bits(), weight);
@@ -277,6 +281,13 @@ pub fn width(s: &str, px: f32, weight: u16) -> f32 {
 }
 
 pub fn render(s: &str, px: f32, weight: u16) -> Arc<Mask> {
+    if s.is_empty() {
+        return Arc::new(Mask {
+            w: 0,
+            h: 0,
+            a: vec![],
+        });
+    }
     MASKS.with(|cache| {
         let mut cache = cache.borrow_mut();
         let key = (s.to_string(), px.to_bits(), weight);
@@ -319,4 +330,10 @@ pub fn fit(s: &str, px: f32, weight: u16, max: f32) -> String {
         .trim_end()
         .to_string()
         + "…"
+}
+
+#[test]
+fn missing_caption_is_empty() {
+    assert_eq!(width("", 18.0, 400), 0.0);
+    assert!(render("", 18.0, 400).a.is_empty());
 }

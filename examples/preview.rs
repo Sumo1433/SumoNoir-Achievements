@@ -113,11 +113,18 @@ fn main() {
     let state = |filter, page, device| ListState {
         filter,
         page,
+        cursor: 0,
         reveal_hidden: false,
         key: "F11".into(),
         device,
         settings: achievements::settings::view(&Config::default(), lang, 2, "", false),
         hundred: ui::HundredView {
+            time: achievements::stats::PlayTime {
+                total: Some(310306611),
+                jason: Some(202053835),
+                lucia: Some(108128804),
+                together: Some(71288236),
+            },
             percent: Some(56.43),
             live: false,
             save: "Autosave".into(),
@@ -131,11 +138,16 @@ fn main() {
         },
     };
     if args.iter().any(|a| a == "--bench") {
+        let scale = if args.iter().any(|a| a == "--1080p") {
+            1080.0 / 810.0
+        } else {
+            1.0
+        };
         // Exclude disk I/O, PNG and the window upload. Include the first full surface
         // separately, so cache hits don't hide what a new page costs.
         for theme in Theme::ALL {
             let mut st = state(Filter::All, 0, Device::Keys);
-            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &icon, st, 1.0);
+            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &icon, st, scale);
             let start = std::time::Instant::now();
             let first = draw(&st);
             println!(
@@ -187,6 +199,15 @@ fn main() {
                 std::hint::black_box(frame.bgra());
                 frame
             });
+            measure("focus + BGRA", &mut |i| {
+                st.motion.clock = 10.0 + i as f32 / 60.0;
+                st.motion.changed_at = 10.0 + (i / 15) as f32 * 0.25;
+                st.cursor = (i / 15) % skin::per_page(theme);
+                let frame = draw(&st);
+                std::hint::black_box(frame.bgra());
+                frame
+            });
+            st.cursor = 0;
             measure("tabs", &mut |i| {
                 st.filter = if i / 30 % 2 == 0 {
                     Filter::Unlocked
@@ -231,10 +252,20 @@ fn main() {
                 ..Default::default()
             };
             st.filter = Filter::Unlocked;
+            st.cursor = 3;
             draw(&st, 1.0, "tab");
             st.motion.clock = 2.0;
+            st.filter = Filter::All;
+            st.page = 1;
+            st.cursor = skin::per_page(theme) - 1;
+            draw(&st, 1.0, "page2");
+            st.page = 0;
             st.filter = Filter::Hundred;
+            st.cursor = 0;
             draw(&st, 1.0, "100");
+            st.hundred.time = Default::default();
+            draw(&st, 0.75, "no-time");
+            st.hundred.time = state(Filter::All, 0, pad).hundred.time;
             st.filter = Filter::Settings;
             let cfg = Config {
                 theme,
@@ -405,6 +436,7 @@ fn main() {
                 &format!("{t}-100-states.png"),
             );
             mixed.hundred.percent = None;
+            mixed.hundred.time = Default::default();
             mixed.hundred.save.clear();
             mixed.hundred.when.clear();
             save(
@@ -514,6 +546,12 @@ fn main() {
                     st.settings.sel = 10;
                     st.motion.changed_at = 4.6;
                     st.motion.from_filter = Some(Filter::Settings);
+                }
+                if time >= 0.85 && time < 1.4 {
+                    st.cursor = 1;
+                    st.motion.changed_at = 0.85;
+                    st.motion.from_filter = Some(Filter::All);
+                    st.motion.from_sel = 0;
                 }
                 let panel = skin::list(theme, lang, &pack, &p, &icon, &st, scale);
                 let sample = time >= 4.95;
