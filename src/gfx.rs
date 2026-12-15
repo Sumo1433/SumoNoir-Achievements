@@ -101,7 +101,6 @@ struct Rows {
     gap: f32,
     cols: usize,
     times: Vec<f32>,
-    previous: Option<std::sync::Arc<Canvas>>,
 }
 
 /// `f(0..n)` worked out on a few threads: a moving list frame is a million pixels.
@@ -163,14 +162,7 @@ impl Canvas {
                 gap,
                 cols,
                 times,
-                previous: None,
             });
-        }
-    }
-
-    pub fn transition_from(&mut self, previous: Option<Canvas>) {
-        if let Some(rows) = &mut self.rows {
-            rows.previous = previous.map(std::sync::Arc::new);
         }
     }
 
@@ -234,22 +226,10 @@ impl Canvas {
     }
 
     fn sample(&self, x: usize, y: usize) -> [f32; 4] {
-        self.sample_by(
-            x,
-            y,
-            |i| self.patched(i),
-            |old, x, y| old.output_pixel(x, y),
-        )
+        self.sample_by(x, y, |i| self.patched(i))
     }
 
-    /// `sample` with the pixels (`base`) and the previous surface (`prev`) looked up as given.
-    fn sample_by(
-        &self,
-        x: usize,
-        y: usize,
-        base: impl Fn(usize) -> [f32; 4],
-        prev: impl Fn(&Canvas, usize, usize) -> [f32; 4],
-    ) -> [f32; 4] {
+    fn sample_by(&self, x: usize, y: usize, base: impl Fn(usize) -> [f32; 4]) -> [f32; 4] {
         let i = y * self.w + x;
         let mut p = base(i);
         if let (Some(rows), Some(bg)) = (&self.rows, &self.underlay) {
@@ -265,11 +245,8 @@ impl Canvas {
                 if let Some(t) = rows.times.get(slot) {
                     let top = rows.y + row * rows.step;
                     if (y as f32) < top + rows.step {
-                        let sy = y as f32 - (1.0 - t) * 12.0;
-                        let backdrop = rows
-                            .previous
-                            .as_ref()
-                            .map_or(bg[i], |old| prev(old, x.min(old.w - 1), y.min(old.h - 1)));
+                        let sy = y as f32 - ((1.0 - t) * 12.0).round();
+                        let backdrop = bg[i];
                         p = backdrop;
                         if sy >= top - 1.0
                             && sy < top + rows.h + 1.0
@@ -306,17 +283,9 @@ impl Canvas {
             flat[*i] = *v;
         }
         let sampled = match &self.rows {
-            Some(rows) => {
-                let old = rows.previous.as_ref().map(|o| (o.resolved(), o.w));
-                par_map(self.w * self.h, |i| {
-                    self.sample_by(
-                        i % self.w,
-                        i / self.w,
-                        |k| flat[k],
-                        |_, x, y| old.as_ref().map_or([0.0; 4], |(px, w)| px[y * w + x]),
-                    )
-                })
-            }
+            Some(_) => par_map(self.w * self.h, |i| {
+                self.sample_by(i % self.w, i / self.w, |k| flat[k])
+            }),
             None => flat,
         };
         let Some(e) = self.entrance else {
@@ -619,20 +588,35 @@ impl Canvas {
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Rgba) {
         // Analytic distance falloff avoids six full-size temporary blur buffers.
         let pad = (blur * 1.4).max(2.0);
-        self.fill(
-            x - pad,
-            y - pad,
-            x + w + pad,
-            y + h + pad,
-            c.into(),
-            |px, py| {
-                let d = rrect_sd(px, py, x, y, w, h, r).max(0.0);
-                if d == 0.0 {
-                    return 1.0;
-                }
-                (-0.5 * (d / (blur * 0.35).max(0.5)).powi(2)).exp()
-            },
-        );
+        let coverage = |px, py| {
+            let d = rrect_sd(px, py, x, y, w, h, r).max(0.0);
+            (-0.5 * (d / (blur * 0.35).max(0.5)).powi(2)).exp()
+        };
+        let left = (x + r).ceil();
+        let right = (x + w - r).floor();
+        if left >= right || h < 2.0 * r {
+            self.fill(
+                x - pad,
+                y - pad,
+                x + w + pad,
+                y + h + pad,
+                c.into(),
+                coverage,
+            );
+            return;
+        }
+        // Between the rounded ends the shadow depends only on y.
+        self.fill(x - pad, y - pad, left, y + h + pad, c.into(), coverage);
+        self.fill(right, y - pad, x + w + pad, y + h + pad, c.into(), coverage);
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
+        let start = (left.max(0.0) as usize).min(self.w);
+        let end = (right.max(0.0) as usize).min(self.w);
+        for row in (y - pad).max(0.0) as usize..self.h.min((y + h + pad).ceil().max(0.0) as usize) {
+            let a = c.3 * self.opacity * coverage(left, row as f32 + 0.5);
+            for p in &mut pixels[row * self.w + start..row * self.w + end] {
+                Self::blend(p, c, a);
+            }
+        }
     }
 
     /// Keeps only what lies inside the rounded rectangle (x, y, w, h): for shapes that unfold.
@@ -751,7 +735,7 @@ impl Canvas {
         tw
     }
 
-    /// Translate, fade, mix the previous page and pack for Windows in one pass.
+    /// Translate, fade and pack for Windows in one pass.
     /// Both columns have the same stagger. Resolve each source scanline just once,
     /// including its sparse patches, without copying several 16 MB surfaces.
     fn moving_bgra(&self, dy: usize, alpha: f32) -> Vec<u32> {
@@ -802,7 +786,7 @@ impl Canvas {
             let row = ((y as f32 - rows.y + 1.0) / rows.step).floor();
             if row >= 0.0 && (row as usize) * rows.cols < rows.times.len() {
                 let top = rows.y + row * rows.step;
-                let back = rows.previous.as_ref().map_or(&bg[..], |old| &old.px[..]);
+                let back = &bg[..];
                 for col in 0..rows.cols {
                     let Some(&t) = rows.times.get(row as usize * rows.cols + col) else {
                         break;
@@ -811,7 +795,7 @@ impl Canvas {
                     let left = (x - 1.0).ceil() as usize;
                     let end = self.w.min((x + rows.w + rows.gap - 1.0).ceil() as usize);
                     let right = end.min((x + rows.w + 1.0).ceil() as usize);
-                    let sy = y as f32 - (1.0 - t) * 12.0;
+                    let sy = y as f32 - ((1.0 - t) * 12.0).round();
                     let mut rest = left;
                     if sy >= top - 1.0 && sy < top + rows.h + 1.0 {
                         sample(sy as usize, &mut line);
@@ -844,23 +828,11 @@ impl Canvas {
                 dy: 0.0,
                 scale: 1.0,
             });
-            let flat_previous = self
-                .rows
-                .as_ref()
-                .and_then(|r| r.previous.as_ref())
-                .is_none_or(|old| {
-                    old.w == self.w
-                        && old.h == self.h
-                        && old.rows.is_none()
-                        && old.entrance.is_none()
-                        && old.patches.is_empty()
-                });
             if (self.rows.is_none() || self.underlay.is_some())
                 && e.scale == 1.0
                 && e.dx == 0.0
                 && e.dy >= 0.0
                 && e.dy.fract() == 0.0
-                && flat_previous
             {
                 return self.moving_bgra(e.dy as usize, e.alpha);
             }

@@ -70,19 +70,19 @@ fn tier_colour(t: Tier) -> Rgba {
 
 /// A tier cup: the trophy shape in the tier's metal, shaded top to bottom.
 fn cup(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba, lit: bool, bg: Rgba) {
-    let col = if lit { col } else { col.mix(DIM, 0.75).a(0.8) };
+    let col = if lit { col } else { col.mix(DIM, 0.62).a(0.72) };
     skin::trophy_paint(
         c,
         cx,
         cy,
         r,
         Paint::Linear(
-            col.mix(WHITE, 0.5),
-            col.mix(BG_TOP, 0.28),
-            cx - r,
-            cy - r,
-            cx + r,
-            cy + r,
+            col.mix(WHITE, if lit { 0.68 } else { 0.33 }),
+            col.mix(BG_TOP, 0.32),
+            cx - r * 0.42,
+            cy - r * 0.33,
+            cx + r * 0.45,
+            cy + r * 0.5,
         ),
         bg,
     );
@@ -385,7 +385,7 @@ pub fn list<'a>(
             }
         }
         let tx = ix + sz + 16.0 * s;
-        let right = 190.0 * s;
+        let right = 234.0 * s;
         c.text(
             &name,
             tx,

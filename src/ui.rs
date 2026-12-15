@@ -213,13 +213,16 @@ pub fn toast(
         GOLD,
         Align::Left,
     );
+    let title_size = (23.0 * s)
+        .min(23.0 * s * tw / crate::text::width(name, 23.0 * s, 600).max(1.0))
+        .max(17.0 * s);
     c.text(
         name,
         tx,
         y + 42.0 * s,
         tw,
         36.0 * s,
-        23.0 * s,
+        title_size,
         600,
         WHITE,
         Align::Left,
@@ -240,7 +243,7 @@ pub fn toast(
         c.text(
             &format!("{got}"),
             cx - r,
-            cy - 15.0 * s,
+            cy - 18.0 * s,
             r * 2.0,
             20.0 * s,
             15.5 * s,
@@ -248,10 +251,18 @@ pub fn toast(
             WHITE,
             Align::Center,
         );
+        c.line(
+            cx - 11.0 * s,
+            cy + 2.0 * s,
+            cx + 11.0 * s,
+            cy + 2.0 * s,
+            s,
+            GOLD.a(0.6),
+        );
         c.text(
-            &format!("/{total}"),
+            &format!("{total}"),
             cx - r,
-            cy + 1.0 * s,
+            cy + 5.0 * s,
             r * 2.0,
             14.0 * s,
             11.0 * s,

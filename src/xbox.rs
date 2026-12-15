@@ -83,7 +83,7 @@ fn ease_back(t: f32) -> f32 {
 
 /// A round badge appears at the final centre, then rides the expanding left edge.
 pub(crate) fn medal_x(width: f32, s: f32, open: f32) -> f32 {
-    let unfold = ease_out((open - 0.18) / 0.82);
+    let unfold = 1.0 - (1.0 - ((open - 0.18) / 0.82).clamp(0.0, 1.0)).powi(5);
     width * 0.5 - (width * 0.5 - 48.0 * s) * unfold
 }
 
@@ -125,9 +125,9 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
             Paint::Linear(Rgba::hex(0x303332), TOAST, x, y, x, y + h),
         );
         c.rrect_line(x, y, bw, h, h / 2.0, s, WHITE.a(0.13));
-        let tx = cx + 49.0 * s;
-        let tw = width - 128.0 * s;
-        c.opacity(ease_out((open - 0.32) / 0.58));
+        let tx = cx + 47.0 * s;
+        let tw = width - 132.0 * s;
+        c.opacity(ease_out((open - 0.26) / 0.46));
         c.text(
             w.unlocked_toast,
             tx,
@@ -156,13 +156,14 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
         }
     }
     c.circle(cx, cy, r + 2.0 * s, accent);
+    c.arc(cx, cy, r + 2.0 * s, 1.3 * s, 1.0, WHITE.a(0.23));
     if score(id) >= 40 {
         skin::diamond(&mut c, cx, cy, r * 0.65, WHITE);
     } else {
         skin::trophy(&mut c, cx, cy, r * 0.84, WHITE, accent);
     }
-    if let Some(img) = icon.filter(|_| open > 0.46) {
-        c.opacity(ease_out((open - 0.46) / 0.4));
+    if let Some(img) = icon.filter(|_| open > 0.56) {
+        c.opacity(ease_out((open - 0.56) / 0.29));
         c.image(img, cx - r, cy - r, r * 2.0, r, false);
         c.opacity(1.0);
     }
