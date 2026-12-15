@@ -247,14 +247,21 @@ pub fn list<'a>(
             GREEN_LIGHT,
         );
     }
+    // Reserve one strip above the five rows only when there is a history.
+    let recent = skin::has_recent(st.filter, got);
+    let (top, step, height) = if recent {
+        (276, 95, 83.0)
+    } else {
+        (181, 114, 102.0)
+    };
     for (slot, &id) in ids.iter().enumerate() {
         let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
         let e = p.get(id);
         let done = e.unlocked();
         let selected = st.cursor == slot;
-        let y = (181 + 114 * slot) as f32 * s;
+        let y = (top + step * slot) as f32 * s;
         let icon = if secret { None } else { icons(id) };
-        let (x, bw, bh) = (410.0 * s, 970.0 * s, 102.0 * s);
+        let (x, bw, bh) = (410.0 * s, 970.0 * s, height * s);
         if selected {
             c.rrect_line(
                 x - 5.0 * s,
@@ -313,29 +320,51 @@ pub fn list<'a>(
             if selected { Rgba::hex(0x3c3c3c) } else { CARD },
         );
         if let Some(img) = icon {
-            c.image(img, x + 10.0 * s, y + 10.0 * s, 82.0 * s, 4.0 * s, !done);
+            c.image(
+                img,
+                x + 10.0 * s,
+                y + 10.0 * s,
+                bh - 20.0 * s,
+                4.0 * s,
+                !done,
+            );
         } else if secret {
             skin::lock(
                 &mut c,
-                x + 51.0 * s,
-                y + 51.0 * s,
+                x + bh * 0.5,
+                y + bh * 0.5,
                 38.0 * s,
                 GREY,
                 CARD,
                 false,
             );
         } else {
-            skin::trophy(&mut c, x + 51.0 * s, y + 51.0 * s, 32.0 * s, NAME, CARD);
+            skin::trophy(
+                &mut c,
+                x + bh * 0.5,
+                y + bh * 0.5,
+                (bh * 0.32).min(32.0 * s),
+                NAME,
+                CARD,
+            );
         }
         if done {
-            c.circle(x + 84.0 * s, y + 83.0 * s, 12.0 * s, GREEN);
-            check(&mut c, x + 84.0 * s, y + 83.0 * s, 14.0 * s, WHITE);
+            c.circle(x + bh - 18.0 * s, y + bh - 19.0 * s, 12.0 * s, GREEN);
+            check(
+                &mut c,
+                x + bh - 18.0 * s,
+                y + bh - 19.0 * s,
+                14.0 * s,
+                WHITE,
+            );
         }
-        let tx = x + 112.0 * s;
+        let tx = x + bh + 10.0 * s;
+        let title_y = y + if recent { 2.0 * s } else { 9.0 * s };
+        let desc_y = y + if recent { 32.0 * s } else { 42.0 * s };
         c.caption(
             &name,
             tx,
-            y + 9.0 * s,
+            title_y,
             654.0 * s,
             35.0 * s,
             22.0 * s,
@@ -346,7 +375,7 @@ pub fn list<'a>(
         c.caption(
             &desc,
             tx,
-            y + 42.0 * s,
+            desc_y,
             654.0 * s,
             44.0 * s,
             18.0 * s,
@@ -355,10 +384,11 @@ pub fn list<'a>(
             Align::Left,
         );
         if !secret && e.pct > 0 && !done {
-            c.rrect(tx, y + 90.0 * s, 640.0 * s, 4.0 * s, 2.0 * s, CHIP);
+            let bar_y = y + bh - if recent { 7.0 * s } else { 12.0 * s };
+            c.rrect(tx, bar_y, 640.0 * s, 4.0 * s, 2.0 * s, CHIP);
             c.rrect(
                 tx,
-                y + 90.0 * s,
+                bar_y,
                 6.4 * s * e.pct as f32,
                 4.0 * s,
                 2.0 * s,
@@ -366,12 +396,18 @@ pub fn list<'a>(
             );
         }
         if score(id) >= 40 {
-            skin::diamond(&mut c, x + 853.0 * s, y + 29.0 * s, 8.0 * s, GREEN_LIGHT);
+            skin::diamond(
+                &mut c,
+                x + 853.0 * s,
+                title_y + 20.0 * s,
+                8.0 * s,
+                GREEN_LIGHT,
+            );
         }
         c.text(
             &format!("{} G", score(id)),
             x + 871.0 * s,
-            y + 12.0 * s,
+            title_y + 3.0 * s,
             77.0 * s,
             34.0 * s,
             20.0 * s,
@@ -382,7 +418,7 @@ pub fn list<'a>(
         c.caption(
             &skin::status(lang, p, id, secret),
             x + 785.0 * s,
-            y + 49.0 * s,
+            desc_y + 7.0 * s,
             163.0 * s,
             36.0 * s,
             16.0 * s,

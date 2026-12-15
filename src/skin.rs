@@ -65,9 +65,9 @@ pub fn toast(
     let (mut c, cx, cy, r, tint) = match theme {
         Theme::Own => (
             crate::ui::toast(w, name, icon, got, total, s),
-            66.0,
-            66.0,
-            36.0,
+            44.0,
+            44.0,
+            26.0,
             Rgba::hex(0x51fff0),
         ),
         Theme::Xbox => {
@@ -85,30 +85,10 @@ pub fn toast(
     };
     let (cx, cy, r) = (cx * s, cy * s, r * s);
     let flash = (1.0 - ((sec - 0.135) / 0.135).abs()).max(0.0);
-    if theme == Theme::Own && flash > 0.0 {
-        c.rrect_line(
-            18.0 * s,
-            18.0 * s,
-            540.0 * s,
-            96.0 * s,
-            16.0 * s,
-            3.0 * s,
-            Rgba::hex(0xfff3da).a(flash),
-        );
-        c.rrect(
-            18.0 * s,
-            18.0 * s,
-            540.0 * s,
-            96.0 * s,
-            16.0 * s,
-            Rgba::hex(0xff76c6).a(flash * 0.19),
-        );
-        for (x, y, r) in [(103.0, 27.0, 18.0), (484.0, 86.0, 11.0), (32.0, 103.0, 9.0)] {
-            sparkle(&mut c, x * s, y * s, r * s * flash, Rgba::hex(0xffffda));
-        }
-    }
     if flash > 0.0 {
-        if theme == Theme::PlayStation {
+        if theme == Theme::Own {
+            sparkle(&mut c, cx + r, cy - r, 7.0 * s * flash, tint);
+        } else if theme == Theme::PlayStation {
             let sz = r * 2.0;
             c.rrect(cx - r, cy - r, sz, sz, 6.0 * s, tint.a(flash * 0.19));
             c.rrect_line(
@@ -166,7 +146,7 @@ pub fn toast(
     let phase = ((sec - 0.1) / 0.4).clamp(0.0, 1.0);
     if phase > 0.0 && phase < 1.0 {
         let (x, y, bw, bh, rad, strength) = match theme {
-            Theme::Own => (18.0, 18.0, 540.0, 96.0, 16.0, 0.27),
+            Theme::Own => (8.0, 8.0, 428.0, 72.0, 8.0, 0.10),
             Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.21),
             Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
         };
@@ -347,13 +327,14 @@ pub fn list<'a>(
         Theme::Xbox => crate::xbox::palette(),
         Theme::PlayStation => crate::ps::palette(),
     };
+    let layout = Layout::for_theme(theme);
     let age = (st.motion.clock - st.motion.changed_at).max(0.0);
     let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
     if !settled {
         if tab_changed && age < 0.28 {
             let mut strip = c.background_strip(
                 0,
-                (120.0 * s) as usize,
+                (layout.tabs * s) as usize,
                 ((985.0 * s).ceil() as usize).min(c.w),
                 (38.0 * s).ceil() as usize,
             );
@@ -369,17 +350,17 @@ pub fn list<'a>(
                 0.0,
                 1320.0 * s,
                 theme_style(theme),
-                s,
+                s * layout.scale,
             );
-            c.patch_region(&strip, 0, (120.0 * s) as usize);
+            c.patch_region(&strip, 0, (layout.tabs * s) as usize);
         }
         if tab_changed || st.motion.from_page != st.page || st.motion.clock < 0.30 {
             c.animate_rows(
                 32.0 * s,
-                164.0 * s,
+                layout.body * s,
                 1376.0 * s,
-                588.0 * s,
-                590.0 * s,
+                (752.0 - layout.body) * s,
+                (754.0 - layout.body) * s,
                 0.0,
                 1,
                 vec![ease(age / 0.26)],
@@ -389,7 +370,7 @@ pub fn list<'a>(
             && age < 0.2
         {
             let (x, y, w, h) = match theme {
-                Theme::Own => (48.0, 656.0, 1344.0, 94.0),
+                Theme::Own => (48.0, 681.0, 1344.0, 69.0),
                 Theme::Xbox => (48.0, 340.0, 340.0, 406.0),
                 Theme::PlayStation => (960.0, 170.0, 432.0, 576.0),
             };
@@ -409,9 +390,9 @@ pub fn list<'a>(
                 &mut c,
                 &pal,
                 60.0 * s,
-                268.0 * s,
+                (layout.body + 8.0 + 96.0 * layout.scale) * s,
                 1320.0 * s,
-                8.0 * s,
+                layout.bar * layout.scale * s,
                 st.hundred.percent.unwrap_or(0.0) / 100.0 * ease(age / 0.38),
             );
         }
@@ -421,11 +402,11 @@ pub fn list<'a>(
         let t = if tab_changed { 1.0 } else { ease(age / 0.22) };
         let sel =
             st.motion.from_sel as f32 + (st.settings.sel as f32 - st.motion.from_sel as f32) * t;
-        let highlight = selection_surface(1130.0 * s, s, &pal);
+        let highlight = selection_surface(layout.settings_w * s, s * layout.scale, &pal);
         c.patch_over(
             &highlight,
-            (155.0 * s) as usize,
-            ((172.0 + sel * SETTING_STEP) * s) as usize,
+            ((1440.0 - layout.settings_w) * 0.5 * s) as usize,
+            ((172.0 + sel * SETTING_STEP * layout.scale) * s) as usize,
         );
     }
     c.finish_patches();
@@ -1157,9 +1138,10 @@ pub fn tabs(
         .map(|(f, n, k)| (f, k.map_or(n.to_string(), |k| format!("{n}  {k}"))))
         .collect();
     let w = w.min(920.0 * s);
+    let weight = if style == 0 { 400 } else { 600 };
     let natural: f32 = labels
         .iter()
-        .map(|(_, t)| crate::text::width(t, 18.0 * s, 600) + 30.0 * s)
+        .map(|(_, t)| crate::text::width(t, 18.0 * s, weight) + 30.0 * s)
         .sum::<f32>()
         + 40.0 * s;
     let ratio = (w / natural).min(1.0);
@@ -1167,7 +1149,7 @@ pub fn tabs(
     let mut positions = Vec::new();
     let mut tx = x;
     for (_, t) in &labels {
-        let tw = crate::text::width(t, fs, 600) + 30.0 * s * ratio;
+        let tw = crate::text::width(t, fs, weight) + 30.0 * s * ratio;
         positions.push((tx, tw));
         tx += tw + 10.0 * s * ratio;
     }
@@ -1187,14 +1169,8 @@ pub fn tabs(
     if style == 1 {
         c.rrect(ix, y + 34.0 * s, iw, 4.0 * s, 2.0 * s, pal.accent);
     } else if style == 0 {
-        c.rrect(
-            ix,
-            y,
-            iw,
-            34.0 * s,
-            7.0 * s,
-            Paint::Linear(Rgba::hex(0x52fff0), Rgba::hex(0x60cbff), ix, y, ix + iw, y),
-        );
+        c.rrect(ix, y, iw, 34.0 * s, 5.0 * s, pal.accent.a(0.10));
+        c.rrect(ix, y + 32.0 * s, iw, 2.0 * s, s, pal.accent);
     } else {
         c.rrect(ix, y, iw, 34.0 * s, 17.0 * s, pal.accent);
     }
@@ -1206,7 +1182,13 @@ pub fn tabs(
         } else {
             0.0
         };
-        let col = if style == 1 {
+        let col = if style == 0 {
+            if i == cur {
+                pal.accent
+            } else {
+                pal.sub
+            }
+        } else if style == 1 {
             if i == cur {
                 pal.text
             } else {
@@ -1215,7 +1197,7 @@ pub fn tabs(
         } else {
             pal.sub.mix(pal.on_accent, coverage)
         };
-        c.text(text, tx, y, tw, 34.0 * s, fs, 600, col, Align::Center);
+        c.text(text, tx, y, tw, 34.0 * s, fs, weight, col, Align::Center);
     }
 }
 
@@ -1223,6 +1205,7 @@ pub fn tabs(
 #[allow(clippy::too_many_arguments)]
 pub fn hundred_body<'a>(
     c: &mut Canvas,
+    theme: Theme,
     pal: &Palette,
     x: f32,
     y: f32,
@@ -1252,7 +1235,11 @@ pub fn hundred_body<'a>(
         y + 30.0 * s,
         w * 0.5,
         60.0 * s,
-        46.0 * s,
+        if theme == Theme::Own {
+            36.0 * s
+        } else {
+            46.0 * s
+        },
         700,
         pal.text,
         Align::Left,
@@ -1309,14 +1296,15 @@ pub fn hundred_body<'a>(
         Align::Right,
     );
     let by = y + 96.0 * s;
-    c.rrect(x, by, w, 8.0 * s, 4.0 * s, pal.chip);
+    let bar = Layout::for_theme(theme).bar * s;
+    c.rrect(x, by, w, bar, bar * 0.5, pal.chip);
     if let Some(p) = v.percent {
         c.rrect(
             x,
             by,
-            (w * p / 100.0).clamp(8.0 * s, w),
-            8.0 * s,
-            4.0 * s,
+            (w * p / 100.0).clamp(bar, w),
+            bar,
+            bar * 0.5,
             pal.accent,
         );
     }
@@ -1503,6 +1491,148 @@ fn theme_style(theme: Theme) -> u8 {
     }
 }
 
+// The animated patches and the static frame must use the same coordinates.
+struct Layout {
+    tabs: f32,
+    body: f32,
+    scale: f32,
+    settings_w: f32,
+    bar: f32,
+}
+
+impl Layout {
+    fn for_theme(theme: Theme) -> Self {
+        if theme == Theme::Own {
+            Self {
+                tabs: 72.0,
+                body: 110.0,
+                scale: 0.9,
+                settings_w: 990.0,
+                bar: 4.0,
+            }
+        } else {
+            Self {
+                tabs: 120.0,
+                body: 164.0,
+                scale: 1.0,
+                settings_w: 1130.0,
+                bar: 8.0,
+            }
+        }
+    }
+}
+
+pub(crate) fn has_recent(filter: crate::ui::Filter, got: usize) -> bool {
+    filter == crate::ui::Filter::All && got > 0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn recent<'a>(
+    c: &mut Canvas,
+    theme: Theme,
+    pal: &Palette,
+    lang: Lang,
+    pack: &Pack,
+    p: &Progress,
+    icons: &dyn Fn(u32) -> Option<&'a Image>,
+    s: f32,
+) {
+    use crate::ui::{label, visible, Filter};
+    let words = crate::i18n::words(lang);
+    let (left, top, width, size) = match theme {
+        Theme::Own => (60.0, 116.0, 1320.0, 44.0),
+        Theme::Xbox => (410.0, 170.0, 970.0, 40.0),
+        Theme::PlayStation => (60.0, 170.0, 876.0, 38.0),
+    };
+    let (left, top, width, size) = (left * s, top * s, width * s, size * s);
+    let own = theme == Theme::Own;
+    let xbox = theme == Theme::Xbox;
+    let weight = if xbox { 600 } else { 400 };
+    c.text(
+        words.recent,
+        left,
+        top,
+        width,
+        22.0 * s,
+        16.0 * s,
+        weight,
+        if own { pal.accent } else { pal.text },
+        Align::Left,
+    );
+    let y = top + 27.0 * s;
+    let gap = 8.0 * s;
+    const LIMIT: usize = 5;
+    let w = (width + gap) / LIMIT as f32 - gap;
+    let h = 60.0 * s;
+    for (i, id) in visible(p, pack, Filter::Unlocked)
+        .into_iter()
+        .take(LIMIT)
+        .enumerate()
+    {
+        let x = left + i as f32 * (w + gap);
+        let bg = match theme {
+            Theme::Own => pal.chip.a(0.40),
+            Theme::Xbox => Rgba::hex(0x2c2c2e),
+            Theme::PlayStation => pal.text.a(0.08),
+        };
+        c.rrect(x, y, w, h, pal.round * s, bg);
+        let ix = x + gap;
+        let cy = y + 0.5 * h;
+        if let Some(img) = icons(id) {
+            c.image(img, ix, cy - size * 0.5, size, 4.0 * s, false);
+        } else if own {
+            crate::ui::emblem(c, ix + size * 0.5, cy, size * 0.43, true);
+        } else {
+            trophy(c, ix + size * 0.5, cy, size * 0.42, pal.text, pal.chip);
+        }
+        let tx = ix + size + gap;
+        let tw = x + w - gap - tx;
+        let name = label(words, pack, p, id, false).0;
+        c.caption(
+            &name,
+            tx,
+            y + 2.0 * s,
+            tw,
+            34.0 * s,
+            if own { 16.0 * s } else { 14.0 * s },
+            weight,
+            pal.text,
+            Align::Left,
+        );
+        // Old progress files without a date use 1 as the unlock marker.
+        let date = match p.get(id).unlocked_at {
+            1 => String::new(),
+            at => crate::i18n::date(lang, at),
+        };
+        c.text(
+            &date,
+            tx,
+            y + 34.0 * s,
+            tw,
+            19.0 * s,
+            if own { 14.0 * s } else { 13.0 * s },
+            400,
+            pal.sub,
+            Align::Left,
+        );
+        if xbox {
+            c.text(
+                &format!("{} G", crate::xbox::score(id)),
+                tx,
+                y + 34.0 * s,
+                tw,
+                19.0 * s,
+                13.0 * s,
+                600,
+                pal.accent,
+                Align::Right,
+            );
+        } else if !own {
+            crate::ps::recent_cup(c, id, tx + tw - 9.0 * s, y + 43.0 * s, s);
+        }
+    }
+}
+
 /// Dynamic content starts below the header. The snapshot underneath also supplies
 /// the background for the moving indicator and row transitions.
 #[allow(clippy::too_many_arguments)]
@@ -1520,14 +1650,20 @@ pub fn body<'a>(
     let all = pack.all_ids(p.items.keys().copied());
     let words = crate::i18n::words(lang);
     let ids = crate::ui::visible(p, pack, st.filter);
+    let layout = Layout::for_theme(theme);
+    let unit = s * layout.scale;
+    let got = p.unlocked_among(&all);
+    if has_recent(st.filter, got) {
+        recent(c, theme, pal, lang, pack, p, icons, s);
+    }
     if let Some(ms) = st.hundred.time.total {
         c.text(
             &crate::i18n::time_words(lang).summary(ms),
             990.0 * s,
-            118.0 * s,
+            layout.tabs * s - 2.0 * unit,
             390.0 * s,
-            38.0 * s,
-            18.0 * s,
+            38.0 * unit,
+            18.0 * unit,
             600,
             pal.text,
             Align::Right,
@@ -1538,31 +1674,39 @@ pub fn body<'a>(
         pal,
         lang,
         all.len(),
-        p.unlocked_among(&all),
+        got,
         st,
         60.0 * s,
-        120.0 * s,
+        layout.tabs * s,
         1320.0 * s,
         theme_style(theme),
-        s,
+        unit,
     );
     c.rrect(60.0 * s, 754.0 * s, 1320.0 * s, s, 0.0, pal.line);
     footer(c, pal, 60.0 * s, 771.0 * s, st, lang, s);
     match st.filter {
-        crate::ui::Filter::Settings => {
-            settings_motion(c, pal, 155.0 * s, 172.0 * s, 1130.0 * s, 576.0 * s, st, s)
-        }
-        crate::ui::Filter::Hundred => hundred_body(
+        crate::ui::Filter::Settings => settings_motion(
             c,
             pal,
-            60.0 * s,
+            (1440.0 - layout.settings_w) * 0.5 * s,
             172.0 * s,
+            layout.settings_w * s,
+            576.0 * unit,
+            st,
+            unit,
+        ),
+        crate::ui::Filter::Hundred => hundred_body(
+            c,
+            theme,
+            pal,
+            60.0 * s,
+            (layout.body + 8.0) * s,
             1320.0 * s,
-            576.0 * s,
+            (740.0 - layout.body) * s,
             &st.hundred,
             lang,
             icons,
-            s,
+            unit,
         ),
         _ => {
             let n = pages(theme, ids.len());
