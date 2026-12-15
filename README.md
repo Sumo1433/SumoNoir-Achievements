@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.1.1-b88cf0" alt="Version 3.1.1"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.2.0-b88cf0" alt="Version 3.2.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
