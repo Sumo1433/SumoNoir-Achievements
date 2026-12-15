@@ -335,6 +335,9 @@ pub fn list<'a>(
                 return c.clone();
             }
         }
+        if let Some((_, previous)) = cache.take() {
+            previous.recycle();
+        }
         let c = draw();
         *cache = Some((key, c.clone()));
         c
@@ -348,8 +351,12 @@ pub fn list<'a>(
     let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
     if !settled {
         if tab_changed && age < 0.28 {
-            let mut strip =
-                c.background_strip(0, (120.0 * s) as usize, c.w, (38.0 * s).ceil() as usize);
+            let mut strip = c.background_strip(
+                0,
+                (120.0 * s) as usize,
+                ((985.0 * s).ceil() as usize).min(c.w),
+                (38.0 * s).ceil() as usize,
+            );
             let all = pack.all_ids(p.items.keys().copied());
             tabs(
                 &mut strip,
@@ -1526,7 +1533,6 @@ pub fn body<'a>(
             Align::Right,
         );
     }
-    c.mark_underlay();
     tabs(
         c,
         pal,

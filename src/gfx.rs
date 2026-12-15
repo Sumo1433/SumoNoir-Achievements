@@ -1068,17 +1068,23 @@ mod tests {
 
 // A single cached backdrop per overlay thread. Only rebuild on a theme or size change.
 thread_local! {
+    // At most one spare framebuffer. Never reuse pixels held by another frame.
+    static SPARE: std::cell::RefCell<Option<Vec<[f32;4]>>> = const { std::cell::RefCell::new(None) };
     static SCENE: std::cell::RefCell<Option<(crate::config::Theme, Canvas)>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Canvas {
+    pub(crate) fn recycle(self) {
+        SPARE.with(|slot| slot.replace(std::sync::Arc::try_unwrap(self.px).ok()));
+    }
+
     pub fn scene(theme: crate::config::Theme, s: f32) -> Self {
         use crate::config::Theme;
         let (w, h) = (
             (1440.0 * s).round().max(1.0) as usize,
             (810.0 * s).round().max(1.0) as usize,
         );
-        SCENE.with(|cache| {
+        let mut scene = SCENE.with(|cache| {
             let mut cache = cache.borrow_mut();
             if let Some((key, c)) = &*cache {
                 if *key == theme && (c.w, c.h) == (w, h) {
@@ -1125,7 +1131,15 @@ impl Canvas {
             }
             *cache = Some((theme, c.clone()));
             c
-        })
+        });
+        // All moving content lies below the header and to the left of its
+        // time label. The unmodified scene is also its transition backdrop.
+        scene.mark_underlay();
+        if let Some(mut pixels) = SPARE.take().filter(|v| v.len() == w * h) {
+            pixels.copy_from_slice(&scene.px);
+            scene.px = std::sync::Arc::new(pixels);
+        }
+        scene
     }
 
     fn coast(&mut self, s: f32) {
