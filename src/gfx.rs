@@ -101,13 +101,14 @@ struct Rows {
     gap: f32,
     cols: usize,
     times: Vec<f32>,
-    previous: Option<std::sync::Arc<Canvas>>,
 }
 
 /// `f(0..n)` worked out on a few threads: a moving list frame is a million pixels.
 fn par_map<T: Send + Copy + Default>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let mut out = vec![T::default(); n];
-    let threads = std::thread::available_parallelism().map_or(1, |t| t.get()).clamp(1, 8);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |t| t.get())
+        .clamp(1, 8);
     let chunk = n.div_ceil(threads).max(1);
     std::thread::scope(|scope| {
         for (k, part) in out.chunks_mut(chunk).enumerate() {
@@ -131,6 +132,31 @@ fn rrect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
         qx.max(qy) - r
     } else {
         (qx * qx + qy * qy).sqrt() - r
+    }
+}
+
+/// Quantize premultiplied floats four channels at a time. SSE2 is part of
+/// x86-64, including low-end machines. Other targets use the scalar path.
+#[inline]
+fn pack_line(dst: &mut [u32], src: &[[f32; 4]], alpha: f32) {
+    for (d, p) in dst.iter_mut().zip(src) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::*;
+            // SAFETY: p contains exactly four contiguous f32s. No alignment required.
+            unsafe {
+                let v = _mm_mul_ps(_mm_loadu_ps(p.as_ptr()), _mm_set1_ps(alpha));
+                let v = _mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(255.0)), _mm_set1_ps(0.5));
+                let channels = _mm_cvttps_epi32(_mm_shuffle_ps::<0xc6>(v, v));
+                let words = _mm_packs_epi32(channels, channels);
+                *d = _mm_cvtsi128_si32(_mm_packus_epi16(words, words)) as u32;
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
+            *d = q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2]);
+        }
     }
 }
 
@@ -161,14 +187,7 @@ impl Canvas {
                 gap,
                 cols,
                 times,
-                previous: None,
             });
-        }
-    }
-
-    pub fn transition_from(&mut self, previous: Option<Canvas>) {
-        if let Some(rows) = &mut self.rows {
-            rows.previous = previous.map(std::sync::Arc::new);
         }
     }
 
@@ -226,21 +245,16 @@ impl Canvas {
 
     /// The pixel at `i`, patch or not.
     fn patched(&self, i: usize) -> [f32; 4] {
-        self.patches.binary_search_by_key(&i, |p| p.0).map_or(self.px[i], |k| self.patches[k].1)
+        self.patches
+            .binary_search_by_key(&i, |p| p.0)
+            .map_or(self.px[i], |k| self.patches[k].1)
     }
 
     fn sample(&self, x: usize, y: usize) -> [f32; 4] {
-        self.sample_by(x, y, |i| self.patched(i), |old, x, y| old.output_pixel(x, y))
+        self.sample_by(x, y, |i| self.patched(i))
     }
 
-    /// `sample` with the pixels (`base`) and the previous surface (`prev`) looked up as given.
-    fn sample_by(
-        &self,
-        x: usize,
-        y: usize,
-        base: impl Fn(usize) -> [f32; 4],
-        prev: impl Fn(&Canvas, usize, usize) -> [f32; 4],
-    ) -> [f32; 4] {
+    fn sample_by(&self, x: usize, y: usize, base: impl Fn(usize) -> [f32; 4]) -> [f32; 4] {
         let i = y * self.w + x;
         let mut p = base(i);
         if let (Some(rows), Some(bg)) = (&self.rows, &self.underlay) {
@@ -256,11 +270,8 @@ impl Canvas {
                 if let Some(t) = rows.times.get(slot) {
                     let top = rows.y + row * rows.step;
                     if (y as f32) < top + rows.step {
-                        let sy = y as f32 - (1.0 - t) * 12.0;
-                        let backdrop = rows
-                            .previous
-                            .as_ref()
-                            .map_or(bg[i], |old| prev(old, x.min(old.w - 1), y.min(old.h - 1)));
+                        let sy = y as f32 - ((1.0 - t) * 12.0).round();
+                        let backdrop = bg[i];
                         p = backdrop;
                         if sy >= top - 1.0
                             && sy < top + rows.h + 1.0
@@ -297,17 +308,14 @@ impl Canvas {
             flat[*i] = *v;
         }
         let sampled = match &self.rows {
-            Some(rows) => {
-                let old = rows.previous.as_ref().map(|o| (o.resolved(), o.w));
-                par_map(self.w * self.h, |i| {
-                    self.sample_by(i % self.w, i / self.w, |k| flat[k], |_, x, y| {
-                        old.as_ref().map_or([0.0; 4], |(px, w)| px[y * w + x])
-                    })
-                })
-            }
+            Some(_) => par_map(self.w * self.h, |i| {
+                self.sample_by(i % self.w, i / self.w, |k| flat[k])
+            }),
             None => flat,
         };
-        let Some(e) = self.entrance else { return sampled };
+        let Some(e) = self.entrance else {
+            return sampled;
+        };
         par_map(self.w * self.h, |i| {
             let (x, y) = (i % self.w, i / self.w);
             let fx = (x as f32 - e.dx - self.w as f32 * 0.5) / e.scale + self.w as f32 * 0.5;
@@ -421,7 +429,15 @@ impl Canvas {
         if a <= 0.0 {
             return;
         }
-        let p = &mut std::sync::Arc::make_mut(&mut self.px)[y * self.w + x];
+        Self::blend(
+            &mut std::sync::Arc::make_mut(&mut self.px)[y * self.w + x],
+            c,
+            a,
+        );
+    }
+
+    #[inline]
+    fn blend(p: &mut [f32; 4], c: Rgba, a: f32) {
         p[0] = c.0 * a + p[0] * (1.0 - a);
         p[1] = c.1 * a + p[1] * (1.0 - a);
         p[2] = c.2 * a + p[2] * (1.0 - a);
@@ -442,26 +458,59 @@ impl Canvas {
         let ys = y0.floor().max(0.0) as usize;
         let xe = (x1.ceil().max(0.0) as usize).min(self.w);
         let ye = (y1.ceil().max(0.0) as usize).min(self.h);
+        // A single uniqueness check per primitive, not an atomic operation per pixel.
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
         for y in ys..ye {
             for x in xs..xe {
                 let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
                 let k = cov(fx, fy).clamp(0.0, 1.0);
                 if k > 0.0 {
-                    self.over(x, y, paint.at(fx, fy), k);
+                    let col = paint.at(fx, fy);
+                    Self::blend(&mut pixels[y * self.w + x], col, col.3 * k * self.opacity);
                 }
             }
         }
     }
 
     pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, paint: impl Into<Paint>) {
+        // Most of a panel is a stack of solid scanlines. Only its ends need
+        // distance coverage when the gradient runs vertically.
+        let paint = paint.into();
+        let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+        let left = (x + r).ceil().max(0.0) as usize;
+        let right = ((x + w - r).floor().max(0.0) as usize).min(self.w);
+        let vertical = match paint {
+            Paint::Solid(_) => true,
+            Paint::Linear(_, _, x0, _, x1, _) => x0 == x1,
+        };
+        let coverage = |px, py| 0.5 - rrect_sd(px, py, x, y, w, h, r);
+        if !vertical || right <= left {
+            self.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, paint, coverage);
+            return;
+        }
+        self.fill(x - 1.0, y - 1.0, left as f32, y + h + 1.0, paint, coverage);
         self.fill(
-            x - 1.0,
+            right as f32,
             y - 1.0,
             x + w + 1.0,
             y + h + 1.0,
-            paint.into(),
-            |px, py| 0.5 - rrect_sd(px, py, x, y, w, h, r),
+            paint,
+            coverage,
         );
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
+        for row in y.floor().max(0.0) as usize..self.h.min((y + h).ceil().max(0.0) as usize) {
+            let fy = row as f32 + 0.5;
+            let col = paint.at(x, fy);
+            let a = col.3 * self.opacity * (fy - y + 0.5).min(y + h - fy + 0.5).clamp(0.0, 1.0);
+            let span = &mut pixels[row * self.w + left..row * self.w + right];
+            if a == 1.0 {
+                span.fill([col.0, col.1, col.2, 1.0]);
+            } else {
+                for p in span {
+                    Self::blend(p, col, a);
+                }
+            }
+        }
     }
 
     /// A border of width `t` inside the rounded rectangle.
@@ -475,17 +524,22 @@ impl Canvas {
         t: f32,
         paint: impl Into<Paint>,
     ) {
-        self.fill(
-            x - 1.0,
-            y - 1.0,
-            x + w + 1.0,
-            y + h + 1.0,
-            paint.into(),
-            |px, py| {
-                let d = rrect_sd(px, py, x, y, w, h, r);
-                (0.5 - d).min(0.5 + d + t)
-            },
-        );
+        let paint = paint.into();
+        let coverage = |px, py| {
+            let d = rrect_sd(px, py, x, y, w, h, r);
+            (0.5 - d).min(0.5 + d + t)
+        };
+        let edge = (r.max(t) + 1.0).ceil();
+        if edge * 2.0 >= h.min(w) {
+            self.fill(x - 1.0, y - 1.0, x + w + 1.0, y + h + 1.0, paint, coverage);
+            return;
+        }
+        let top = (y + edge).floor();
+        let bottom = (y + h - edge).ceil();
+        self.fill(x - 1.0, y - 1.0, x + w + 1.0, top, paint, coverage);
+        self.fill(x - 1.0, bottom, x + w + 1.0, y + h + 1.0, paint, coverage);
+        self.fill(x - 1.0, top, x + t + 1.0, bottom, paint, coverage);
+        self.fill(x + w - t - 1.0, top, x + w + 1.0, bottom, paint, coverage);
     }
 
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, paint: impl Into<Paint>) {
@@ -520,6 +574,9 @@ impl Canvas {
                 let (dx, dy) = (px - cx, py - cy);
                 let d = (dx * dx + dy * dy).sqrt();
                 let band = (0.5 - (d - rm).abs() + t / 2.0).clamp(0.0, 1.0);
+                if frac == 1.0 || band == 0.0 {
+                    return band;
+                }
                 let mut ang = dx.atan2(-dy);
                 if ang < 0.0 {
                     ang += std::f32::consts::TAU;
@@ -555,30 +612,47 @@ impl Canvas {
     /// A soft shadow of a rounded rectangle: its shape, blurred by `blur` pixels.
     pub fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, blur: f32, c: Rgba) {
         // Analytic distance falloff avoids six full-size temporary blur buffers.
-        let pad = blur * 3.0;
-        self.fill(
-            x - pad,
-            y - pad,
-            x + w + pad,
-            y + h + pad,
-            c.into(),
-            |px, py| {
-                let d = rrect_sd(px, py, x, y, w, h, r).max(0.0);
-                (-0.5 * (d / (blur * 0.35).max(0.5)).powi(2)).exp()
-            },
-        );
+        let pad = (blur * 1.4).max(2.0);
+        let coverage = |px, py| {
+            let d = rrect_sd(px, py, x, y, w, h, r).max(0.0);
+            (-0.5 * (d / (blur * 0.35).max(0.5)).powi(2)).exp()
+        };
+        let left = (x + r).ceil();
+        let right = (x + w - r).floor();
+        if left >= right || h < 2.0 * r {
+            self.fill(
+                x - pad,
+                y - pad,
+                x + w + pad,
+                y + h + pad,
+                c.into(),
+                coverage,
+            );
+            return;
+        }
+        // Between the rounded ends the shadow depends only on y.
+        self.fill(x - pad, y - pad, left, y + h + pad, c.into(), coverage);
+        self.fill(right, y - pad, x + w + pad, y + h + pad, c.into(), coverage);
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
+        let start = (left.max(0.0) as usize).min(self.w);
+        let end = (right.max(0.0) as usize).min(self.w);
+        for row in (y - pad).max(0.0) as usize..self.h.min((y + h + pad).ceil().max(0.0) as usize) {
+            let a = c.3 * self.opacity * coverage(left, row as f32 + 0.5);
+            for p in &mut pixels[row * self.w + start..row * self.w + end] {
+                Self::blend(p, c, a);
+            }
+        }
     }
 
     /// Keeps only what lies inside the rounded rectangle (x, y, w, h): for shapes that unfold.
     pub fn clip_rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
         for py in 0..self.h {
             for px in 0..self.w {
                 let k = (0.5 - rrect_sd(px as f32 + 0.5, py as f32 + 0.5, x, y, w, h, r))
                     .clamp(0.0, 1.0);
                 if k < 1.0 {
-                    std::sync::Arc::make_mut(&mut self.px)[py * self.w + px]
-                        .iter_mut()
-                        .for_each(|v| *v *= k);
+                    pixels[py * self.w + px].iter_mut().for_each(|v| *v *= k);
                 }
             }
         }
@@ -592,6 +666,7 @@ impl Canvas {
         // cover: crop the longer side
         let side = img.w.min(img.h);
         let (ox, oy) = ((img.w - side) / 2, (img.h - side) / 2);
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
         for ty in 0..n {
             for tx in 0..n {
                 let sx0 = ox + tx * side / n;
@@ -631,7 +706,11 @@ impl Canvas {
                     && (px as usize) < self.w
                     && (py as usize) < self.h
                 {
-                    self.over(px as usize, py as usize, col, k);
+                    Self::blend(
+                        &mut pixels[py as usize * self.w + px as usize],
+                        col,
+                        col.3 * k * self.opacity,
+                    );
                 }
             }
         }
@@ -664,39 +743,137 @@ impl Canvas {
         };
         let ly = y + (h - m.h as f32) / 2.0;
         let (lx, ly) = (lx.round() as i64 - 1, ly.round() as i64);
+        let pixels = std::sync::Arc::make_mut(&mut self.px);
         for j in 0..m.h {
             for i in 0..m.w {
                 let a = m.a[j * m.w + i];
                 let (cx, cy) = (lx + i as i64, ly + j as i64);
                 if a > 0 && cx >= 0 && cy >= 0 && (cx as usize) < self.w && (cy as usize) < self.h {
-                    self.over(cx as usize, cy as usize, c, a as f32 / 255.0);
+                    Self::blend(
+                        &mut pixels[cy as usize * self.w + cx as usize],
+                        c,
+                        c.3 * self.opacity * (a as f32 / 255.0),
+                    );
                 }
             }
         }
         tw
     }
 
+    /// Translate, fade and pack for Windows in one pass.
+    /// Both columns have the same stagger. Resolve each source scanline just once,
+    /// including its sparse patches, without copying several 16 MB surfaces.
+    fn moving_bgra(&self, dy: usize, alpha: f32) -> Vec<u32> {
+        let mut out = vec![0; self.w * self.h];
+        let mut line = vec![[0.0; 4]; self.w];
+        let mut mixed = line.clone();
+        let mut cursor = 0;
+        for y in 0..self.h.saturating_sub(dy) {
+            let start = y * self.w;
+            let src = &self.px[start..start + self.w];
+            let dst = &mut out[start + dy * self.w..start + (dy + 1) * self.w];
+            let patched = self
+                .patches
+                .get(cursor)
+                .is_some_and(|p| p.0 < start + self.w);
+            let mut sample = |row: usize, buf: &mut [[f32; 4]]| {
+                let i = row * self.w;
+                buf.copy_from_slice(&self.px[i..i + self.w]);
+                if cursor > 0 && self.patches[cursor - 1].0 >= i {
+                    cursor = self.patches.partition_point(|p| p.0 < i);
+                }
+                while let Some(&(k, p)) = self.patches.get(cursor) {
+                    if k >= i + self.w {
+                        break;
+                    }
+                    if k >= i {
+                        buf[k - i] = p;
+                    }
+                    cursor += 1;
+                }
+            };
+            if patched {
+                sample(y, &mut mixed);
+            } else {
+                mixed.copy_from_slice(src);
+            }
+            let Some(rows) = &self.rows else {
+                pack_line(dst, &mixed, alpha);
+                continue;
+            };
+            let bg = self.underlay.as_ref().unwrap_or(&self.px);
+            let row = ((y as f32 - rows.y + 1.0) / rows.step).floor();
+            if row >= 0.0 && (row as usize) * rows.cols < rows.times.len() {
+                let top = rows.y + row * rows.step;
+                let back = &bg[..];
+                for col in 0..rows.cols {
+                    let Some(&t) = rows.times.get(row as usize * rows.cols + col) else {
+                        break;
+                    };
+                    let x = rows.x + col as f32 * (rows.w + rows.gap);
+                    let left = (x - 1.0).ceil() as usize;
+                    let end = self.w.min((x + rows.w + rows.gap - 1.0).ceil() as usize);
+                    let right = end.min((x + rows.w + 1.0).ceil() as usize);
+                    let sy = y as f32 - ((1.0 - t) * 12.0).round();
+                    let mut rest = left;
+                    if sy >= top - 1.0 && sy < top + rows.h + 1.0 {
+                        if t == 1.0 {
+                            if right < end {
+                                mixed[right..end]
+                                    .copy_from_slice(&back[start + right..start + end]);
+                            }
+                            continue;
+                        }
+                        if col == 0 || rows.times[row as usize * rows.cols + col - 1] != t {
+                            sample(sy as usize, &mut line);
+                        }
+                        for i in left..right {
+                            let p = std::array::from_fn(|k| {
+                                line[i][k] * t + back[start + i][k] * (1.0 - t)
+                            });
+                            mixed[i] = p;
+                        }
+                        rest = right;
+                    }
+                    if rest < end {
+                        mixed[rest..end].copy_from_slice(&back[start + rest..start + end]);
+                    }
+                }
+            }
+            pack_line(dst, &mixed, alpha);
+        }
+        out
+    }
+
     /// Premultiplied BGRA, as `UpdateLayeredWindow` takes it.
     pub fn bgra(&self) -> Vec<u32> {
-        if self.entrance.is_some() || self.rows.is_some() {
+        if self.rows.is_some() || self.entrance.is_some() {
+            let e = self.entrance.unwrap_or(Entrance {
+                alpha: 1.0,
+                dx: 0.0,
+                dy: 0.0,
+                scale: 1.0,
+            });
+            if (self.rows.is_none() || self.underlay.is_some())
+                && e.scale == 1.0
+                && e.dx == 0.0
+                && e.dy >= 0.0
+                && e.dy.fract() == 0.0
+            {
+                return self.moving_bgra(e.dy as usize, e.alpha);
+            }
             let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
             let r = self.resolved();
-            return par_map(r.len(), |i| q(r[i][3]) << 24 | q(r[i][0]) << 16 | q(r[i][1]) << 8 | q(r[i][2]));
+            return par_map(r.len(), |i| {
+                q(r[i][3]) << 24 | q(r[i][0]) << 16 | q(r[i][1]) << 8 | q(r[i][2])
+            });
         }
-        let mut patches = self.patches.iter().peekable();
-        self.px
-            .iter()
-            .enumerate()
-            .map(|(i, base)| {
-                let p = if patches.peek().is_some_and(|p| p.0 == i) {
-                    &patches.next().unwrap().1
-                } else {
-                    base
-                };
-                let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-                q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
-            })
-            .collect()
+        let mut out = vec![0; self.px.len()];
+        pack_line(&mut out, &self.px, 1.0);
+        for &(i, pixel) in &self.patches {
+            pack_line(&mut out[i..i + 1], std::slice::from_ref(&pixel), 1.0);
+        }
+        out
     }
 
     /// Straight RGBA bytes, for saving a preview.
@@ -773,15 +950,52 @@ mod tests {
             motion,
         };
         for theme in [Theme::Own, Theme::Xbox, Theme::PlayStation] {
-            let _ = crate::skin::list(theme, lang, &pack, &p, &|_| None, &state(Filter::All, Motion { clock: 5.0, ..Default::default() }), 0.5);
+            let _ = crate::skin::list(
+                theme,
+                lang,
+                &pack,
+                &p,
+                &|_| None,
+                &state(
+                    Filter::All,
+                    Motion {
+                        clock: 5.0,
+                        ..Default::default()
+                    },
+                ),
+                0.5,
+            );
             // a tab switch under way, and the list coming in
-            let switching = Motion { clock: 5.05, changed_at: 5.0, from_filter: Some(Filter::All), ..Default::default() };
-            let opening = Motion { clock: 0.1, ..Default::default() };
+            let switching = Motion {
+                clock: 5.05,
+                changed_at: 5.0,
+                from_filter: Some(Filter::All),
+                ..Default::default()
+            };
+            let opening = Motion {
+                clock: 0.1,
+                ..Default::default()
+            };
             for motion in [switching, opening] {
-                let c = crate::skin::list(theme, lang, &pack, &p, &|_| None, &state(Filter::Locked, motion), 0.5);
+                let c = crate::skin::list(
+                    theme,
+                    lang,
+                    &pack,
+                    &p,
+                    &|_| None,
+                    &state(Filter::Locked, motion),
+                    0.5,
+                );
                 assert!(c.rows.is_some() || c.entrance.is_some());
                 let r = c.resolved();
+                let packed = c.bgra();
                 for (i, px) in r.iter().enumerate() {
+                    let q = |v: f32| (v * 255.0 + 0.5) as u32;
+                    assert_eq!(
+                        packed[i],
+                        q(px[3]) << 24 | q(px[0]) << 16 | q(px[1]) << 8 | q(px[2]),
+                        "{theme:?} packed pixel {i}"
+                    );
                     assert_eq!(*px, c.output_pixel(i % c.w, i / c.w), "{theme:?} pixel {i}");
                 }
             }

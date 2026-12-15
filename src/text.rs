@@ -1,5 +1,5 @@
 // SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
-//! Text as a coverage mask. On Windows, GDI draws it with the system's UI font (font linking
+//! Text as a coverage mask. On Windows, GDI draws it with the installed Arial font (font linking
 //! covers Chinese); elsewhere (tests and previews) fontdue does, with a font from the system.
 
 /// A line of text: `w` x `h` coverage values, 0 to 255.
@@ -13,7 +13,7 @@ pub struct Mask {
 mod imp {
     use super::Mask;
     use crate::win::*;
-    use std::ffi::c_void;
+    use std::{cell::RefCell, collections::HashMap, ffi::c_void, rc::Rc};
 
     const DT_CALCRECT: u32 = 0x400;
     const DT_SINGLELINE: u32 = 0x20;
@@ -25,13 +25,32 @@ mod imp {
         old: HANDLE,
     }
     impl Dc {
+        // Measuring, ellipsizing and rendering a label all use the same font.
+        // The bitmap is always deselected before returning a mask.
+        fn cached(px: f32, weight: u16) -> Rc<Self> {
+            thread_local! {
+                static FONTS:RefCell<HashMap<(i32,u16),Rc<Dc>>>=RefCell::new(HashMap::new());
+            }
+            FONTS.with(|fonts| {
+                let mut fonts = fonts.borrow_mut();
+                let key = ((px * 2.0).round() as i32, weight);
+                if fonts.len() >= 48 && !fonts.contains_key(&key) {
+                    fonts.clear();
+                }
+                Rc::clone(
+                    fonts
+                        .entry(key)
+                        .or_insert_with(|| Rc::new(Dc::new(px, weight))),
+                )
+            })
+        }
         fn new(px: f32, weight: u16) -> Dc {
             unsafe {
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
-                let face = wide("Segoe UI");
+                let face = wide("Arial");
                 // ANTIALIASED_QUALITY: grey coverage that keeps its shape on any background
                 let font = CreateFontW(
-                    -(px.round() as i32),
+                    -((px * 2.0).round() as i32),
                     0,
                     0,
                     0,
@@ -76,14 +95,16 @@ mod imp {
 
     pub fn width(s: &str, px: f32, weight: u16) -> f32 {
         let w: Vec<u16> = s.encode_utf16().collect();
-        Dc::new(px, weight).size(&w).0 as f32
+        Dc::cached(px, weight).size(&w).0 as f32 * 0.5
     }
 
     pub fn render(s: &str, px: f32, weight: u16) -> Mask {
         let t: Vec<u16> = s.encode_utf16().collect();
-        let d = Dc::new(px, weight);
+        let d = Dc::cached(px, weight);
         let (w, h) = d.size(&t);
-        let (w, h) = (w.max(1) + 2, h.max(1));
+        // At small sizes GDI can return binary glyphs even with antialiasing.
+        // Draw once at twice the resolution, then cache the reduced coverage.
+        let (w, h) = ((w.max(1) + 5) & !1, (h.max(1) + 1) & !1);
         unsafe {
             let bi = BITMAPINFOHEADER {
                 size: 40,
@@ -112,7 +133,7 @@ mod imp {
             SetBkMode(d.dc, 1);
             SetTextColor(d.dc, 0x00ff_ffff);
             let mut r = RECT {
-                left: 1,
+                left: 2,
                 top: 0,
                 right: w,
                 bottom: h,
@@ -126,12 +147,22 @@ mod imp {
             );
             GdiFlush();
             let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize);
-            let a = px.iter().map(|p| ((p >> 8) & 255) as u8).collect();
+            let stride = w as usize;
+            let mut a = Vec::with_capacity(px.len() / 4);
+            for pair in px.chunks_exact(stride * 2) {
+                let green = |i: usize| (pair[i] >> 8) & 255;
+                for x in (0..stride).step_by(2) {
+                    a.push(
+                        ((green(x) + green(x + 1) + green(x + stride) + green(x + stride + 1) + 2)
+                            / 4) as u8,
+                    );
+                }
+            }
             SelectObject(d.dc, old);
             DeleteObject(bmp);
             Mask {
-                w: w as usize,
-                h: h as usize,
+                w: w as usize / 2,
+                h: h as usize / 2,
                 a,
             }
         }

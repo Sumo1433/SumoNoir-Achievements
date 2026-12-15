@@ -9,18 +9,18 @@ use crate::progress::Progress;
 use crate::skin::{self, Palette, SettingsView};
 
 // The mod's own look: night violet panels, gold for what is earned.
-const PANEL_TOP: Rgba = Rgba::hex(0x282137);
-const PANEL_BOTTOM: Rgba = Rgba::hex(0x121118);
-const CARD_TOP: Rgba = Rgba::hex(0x26232f);
+const PANEL_TOP: Rgba = Rgba::hex(0x322842);
+const PANEL_BOTTOM: Rgba = Rgba::hex(0x100f18);
+const CARD_TOP: Rgba = Rgba::hex(0x2b2938);
 const CARD_BOTTOM: Rgba = Rgba::hex(0x1e1c26);
-const CARD_DONE_TOP: Rgba = Rgba::hex(0x393128);
+const CARD_DONE_TOP: Rgba = Rgba::hex(0x44332a);
 const LINE: Rgba = Rgba(1.0, 1.0, 1.0, 0.07);
-const GOLD: Rgba = Rgba::hex(0xf4c25b);
+const GOLD: Rgba = Rgba::hex(0xffd078);
 const GOLD_DEEP: Rgba = Rgba::hex(0xd9822b);
 const VIOLET: Rgba = Rgba::hex(0x8b5cf6);
 const WHITE: Rgba = Rgba::hex(0xf5f3fa);
-const GREY: Rgba = Rgba::hex(0xa6a2b5);
-const DIM: Rgba = Rgba::hex(0x6d697c);
+const GREY: Rgba = Rgba::hex(0xbab7cb);
+const DIM: Rgba = Rgba::hex(0x918aa6);
 const TRACK: Rgba = Rgba::hex(0x3a3746);
 const SHADOW: Rgba = Rgba(0.0, 0.0, 0.0, 0.55);
 
@@ -101,20 +101,6 @@ fn polygon(c: &mut Canvas, pts: &[(f32, f32)], paint: Paint) {
     });
 }
 
-/// A padlock, for a hidden achievement that is still locked.
-fn lock(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Rgba) {
-    c.arc(cx, cy - s * 0.12, s * 0.3, s * 0.09, 1.0, col);
-    c.rrect(
-        cx - s * 0.36,
-        cy - s * 0.1,
-        s * 0.72,
-        s * 0.52,
-        s * 0.08,
-        col,
-    );
-    c.circle(cx, cy + s * 0.12, s * 0.07, Rgba::hex(0x1e1c26));
-}
-
 fn check(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
     let t = r * 0.26;
     c.line(
@@ -150,29 +136,70 @@ pub fn toast(
 ) -> Canvas {
     let pad = 18.0 * s;
     let (bw, bh) = (540.0 * s, 96.0 * s);
-    let mut c = Canvas::new(
-        (bw + pad * 2.0).ceil() as usize,
-        (bh + pad * 2.0).ceil() as usize,
-    );
+    // Only the decorative surface depends solely on scale. Keep the art and
+    // progress out of this cache so a subsequent unlock cannot inherit them.
+    thread_local! {
+        static FRAME: std::cell::RefCell<Option<(f32,Canvas)>>=const {std::cell::RefCell::new(None)};
+    }
     let (x, y) = (pad, pad);
-    c.shadow(x, y + 4.0 * s, bw, bh, bh / 2.0, 14.0 * s, SHADOW);
-    c.rrect(
-        x,
-        y,
-        bw,
-        bh,
-        bh / 2.0,
-        Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
-    );
-    c.rrect_line(x, y, bw, bh, bh / 2.0, 1.2 * s, LINE);
-    // icon in a gold ring
     let (icx, icy, ir) = (x + bh / 2.0, y + bh / 2.0, bh / 2.0 - 12.0 * s);
-    c.circle(
-        icx,
-        icy,
-        ir + 3.0 * s,
-        gold(icx - ir, icy - ir, icx + ir, icy + ir),
-    );
+    let mut c = FRAME.with(|slot| {
+        let mut frame = slot.borrow_mut();
+        if let Some((scale, base)) = &*frame {
+            if *scale == s {
+                return base.clone();
+            }
+        }
+        let mut c = Canvas::new(
+            (bw + pad * 2.0).ceil() as usize,
+            (bh + pad * 2.0).ceil() as usize,
+        );
+        c.shadow(x, y + 4.0 * s, bw, bh, 24.0 * s, 14.0 * s, SHADOW);
+        c.rrect(
+            x,
+            y,
+            bw,
+            bh,
+            24.0 * s,
+            Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
+        );
+        c.rrect_line(
+            x,
+            y,
+            bw,
+            bh,
+            24.0 * s,
+            1.4 * s,
+            Paint::Linear(GOLD.a(0.7), VIOLET.a(0.28), x, y, x + bw, y),
+        );
+        c.rrect(
+            x + 48.0 * s,
+            y,
+            bw - 96.0 * s,
+            s,
+            0.5 * s,
+            Paint::Linear(WHITE.a(0.4), WHITE.a(0.0), x, y, x + bw, y),
+        );
+        // icon in a gold ring
+        c.shadow(
+            icx - ir,
+            icy - ir,
+            ir * 2.0,
+            ir * 2.0,
+            ir,
+            22.0 * s,
+            GOLD.a(0.28),
+        );
+        c.circle(
+            icx,
+            icy,
+            ir + 3.0 * s,
+            gold(icx - ir, icy - ir, icx + ir, icy + ir),
+        );
+
+        *frame = Some((s, c.clone()));
+        c
+    });
     match icon {
         Some(img) => {
             c.circle(icx, icy, ir, PANEL_BOTTOM);
@@ -181,26 +208,37 @@ pub fn toast(
         None => emblem(&mut c, icx, icy, ir, true),
     }
     let tx = x + bh + 4.0 * s;
+    skin::trophy(
+        &mut c,
+        tx + 9.0 * s,
+        y + 30.0 * s,
+        11.0 * s,
+        GOLD,
+        PANEL_TOP,
+    );
     let right = 88.0 * s;
     let tw = bw - (tx - x) - right;
     c.text(
         &upper(w.unlocked_toast),
-        tx,
+        tx + 24.0 * s,
         y + 18.0 * s,
-        tw,
+        tw - 24.0 * s,
         24.0 * s,
         14.5 * s,
         700,
         GOLD,
         Align::Left,
     );
+    let title_size = (23.0 * s)
+        .min(23.0 * s * tw / crate::text::width(name, 23.0 * s, 600).max(1.0))
+        .max(17.0 * s);
     c.text(
         name,
         tx,
         y + 42.0 * s,
         tw,
         36.0 * s,
-        23.0 * s,
+        title_size,
         600,
         WHITE,
         Align::Left,
@@ -221,7 +259,7 @@ pub fn toast(
         c.text(
             &format!("{got}"),
             cx - r,
-            cy - 15.0 * s,
+            cy - 18.0 * s,
             r * 2.0,
             20.0 * s,
             15.5 * s,
@@ -229,10 +267,18 @@ pub fn toast(
             WHITE,
             Align::Center,
         );
+        c.line(
+            cx - 11.0 * s,
+            cy + 2.0 * s,
+            cx + 11.0 * s,
+            cy + 2.0 * s,
+            s,
+            GOLD.a(0.6),
+        );
         c.text(
-            &format!("/{total}"),
+            &format!("{total}"),
             cx - r,
-            cy + 1.0 * s,
+            cy + 5.0 * s,
             r * 2.0,
             14.0 * s,
             11.0 * s,
@@ -317,9 +363,9 @@ pub struct Motion {
 }
 
 impl Motion {
-    /// Whether the list is still opening or changing (every theme's moves end within 0.6 s).
+    /// Whether the list is still opening or changing (every theme's moves end within 0.48 s).
     pub fn moving(&self) -> bool {
-        self.clock < 0.6 || self.clock - self.changed_at < 0.6
+        self.clock < 0.48 || self.clock - self.changed_at < 0.39
     }
 }
 
@@ -419,11 +465,11 @@ pub fn list<'a>(
     s: f32,
 ) -> Canvas {
     let w = i18n::words(lang);
-    let pad = 22.0 * s;
-    let (cw, ch, gap) = (520.0 * s, 74.0 * s, 10.0 * s);
-    let head = 104.0 * s;
+    let pad = 25.0 * s;
+    let (cw, ch, gap) = (520.0 * s, 69.0 * s, 10.0 * s);
+    let head = 94.0 * s;
     let tabs = 50.0 * s;
-    let foot = 56.0 * s;
+    let foot = 59.0 * s;
     let bw = pad * 2.0 + cw * 2.0 + gap;
     let bh = head + tabs + (ch + gap) * PER_COLUMN as f32 - gap + foot + pad;
     let m = 20.0 * s; // room for the shadow
@@ -441,7 +487,23 @@ pub fn list<'a>(
         22.0 * s,
         Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x0, y0, x0, y0 + bh),
     );
-    c.rrect_line(x0, y0, bw, bh, 22.0 * s, 1.2 * s, LINE);
+    c.rrect_line(
+        x0,
+        y0,
+        bw,
+        bh,
+        22.0 * s,
+        1.3 * s,
+        Paint::Linear(WHITE.a(0.29), VIOLET.a(0.18), x0, y0, x0, y0 + bh),
+    );
+    c.rrect(
+        x0 + 36.0 * s,
+        y0,
+        bw * 0.6,
+        1.5 * s,
+        s,
+        Paint::Linear(GOLD.a(0.68), GOLD.a(0.0), x0, y0, x0 + bw * 0.55, y0),
+    );
 
     let all = pack.all_ids(p.items.keys().copied());
     let total = all.len();
@@ -454,11 +516,11 @@ pub fn list<'a>(
 
     // header
     let hx = x0 + pad;
-    emblem(&mut c, hx + 26.0 * s, y0 + 50.0 * s, 26.0 * s, true);
+    emblem(&mut c, hx + 26.0 * s, y0 + 44.0 * s, 26.0 * s, true);
     c.text(
         w.title,
         hx + 66.0 * s,
-        y0 + 22.0 * s,
+        y0 + 15.0 * s,
         600.0 * s,
         40.0 * s,
         31.0 * s,
@@ -466,7 +528,7 @@ pub fn list<'a>(
         WHITE,
         Align::Left,
     );
-    let sub = if pack.dir.is_none() && pack.label.is_empty() {
+    let sub = if pack.names.is_empty() && pack.dir.is_none() && pack.label.is_empty() {
         format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), w.no_pack)
     } else if pack.label.is_empty() {
         i18n::fill(w.n_of_m, got, total)
@@ -476,7 +538,7 @@ pub fn list<'a>(
     c.text(
         &sub,
         hx + 66.0 * s,
-        y0 + 60.0 * s,
+        y0 + 52.0 * s,
         700.0 * s,
         26.0 * s,
         16.0 * s,
@@ -485,7 +547,7 @@ pub fn list<'a>(
         Align::Left,
     );
     // completion ring
-    let (rx, ry, rr) = (x0 + bw - pad - 36.0 * s, y0 + 50.0 * s, 34.0 * s);
+    let (rx, ry, rr) = (x0 + bw - pad - 36.0 * s, y0 + 44.0 * s, 34.0 * s);
     c.arc(rx, ry, rr, 6.0 * s, 1.0, TRACK);
     c.arc(
         rx,
@@ -582,6 +644,7 @@ pub fn list<'a>(
         let arrive = skin::row_motion(st, slot / 2);
         let y = gy + (slot / 2) as f32 * (ch + gap) + (1.0 - arrive) * 12.0 * s;
         c.opacity(arrive);
+        c.rrect(x, y + 3.0 * s, cw, ch, 14.0 * s, SHADOW.a(0.26));
         let top = if done { CARD_DONE_TOP } else { CARD_TOP };
         c.rrect(
             x,
@@ -598,15 +661,22 @@ pub fn list<'a>(
             ch,
             14.0 * s,
             1.0 * s,
-            if done { GOLD.a(0.22) } else { LINE },
+            Paint::Linear(
+                if done { GOLD.a(0.46) } else { WHITE.a(0.12) },
+                LINE,
+                x,
+                y,
+                x,
+                y + ch,
+            ),
         );
 
-        let isz = 56.0 * s;
+        let isz = 50.0 * s;
         let (ix, iy) = (x + 11.0 * s, y + (ch - isz) / 2.0);
         let (icx, icy) = (ix + isz / 2.0, iy + isz / 2.0);
         if secret {
             c.rrect(ix, iy, isz, isz, 12.0 * s, TRACK);
-            lock(&mut c, icx, icy, isz * 0.62, DIM);
+            skin::lock(&mut c, icx, icy, isz * 0.52, GREY, TRACK, false);
         } else if let Some(img) = icons(id) {
             if done {
                 c.rrect(
@@ -636,13 +706,18 @@ pub fn list<'a>(
         let ny = if desc.is_empty() {
             y + (ch - 26.0 * s) / 2.0 - if has_bar { 6.0 * s } else { 0.0 }
         } else {
-            y + 12.0 * s
+            y + 8.0 * s
         };
         c.text(
             &name,
             tx,
             ny,
-            cw - (tx - x) - right,
+            cw - (tx - x)
+                - if done || has_bar {
+                    right + 20.0 * s
+                } else {
+                    16.0 * s
+                },
             26.0 * s,
             18.0 * s,
             600,
@@ -652,7 +727,7 @@ pub fn list<'a>(
         c.text(
             &desc,
             tx,
-            y + 38.0 * s,
+            y + 33.0 * s,
             cw - (tx - x) - 14.0 * s,
             22.0 * s,
             14.0 * s,
@@ -761,6 +836,54 @@ mod tests {
         );
         assert!(visible(&p, &pack(), Filter::Settings).is_empty());
         assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
+    }
+
+    #[test]
+    fn motion_stops_after_a_last_frame_even_if_time_skips() {
+        let lang = Lang::En;
+        let p = Progress::new();
+        let pack = pack();
+        for theme in crate::config::Theme::ALL {
+            let mut st = ListState {
+                filter: Filter::All,
+                page: 0,
+                reveal_hidden: false,
+                key: "F11".into(),
+                device: Device::Keys,
+                settings: Default::default(),
+                hundred: Default::default(),
+                motion: Default::default(),
+            };
+            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &|_| None, st, 1.0);
+            assert!(skin::list_animating(theme, &st));
+            let frame = draw(&st);
+            assert_eq!((frame.w, frame.h), (1140, 890));
+            st.motion.clock = 2.0;
+            assert!(skin::list_animating(theme, &st));
+            draw(&st);
+            assert!(!skin::list_animating(theme, &st));
+            st.motion.changed_at = 1.98;
+            assert!(skin::list_animating(theme, &st));
+            let toast = |open, hidden| {
+                skin::toast(
+                    theme,
+                    lang,
+                    skin::Unlock { id: 1, hidden },
+                    "Name",
+                    None,
+                    1,
+                    54,
+                    1.0,
+                    open,
+                )
+            };
+            toast(0.1, false);
+            assert!(skin::toast_live(theme, 5.0));
+            let held = toast(5.0, false).bgra();
+            assert!(!skin::toast_live(theme, 5.0));
+            assert_eq!(held, toast(8.0, false).bgra());
+            assert_ne!(held, toast(8.0, true).bgra());
+        }
     }
 
     #[test]

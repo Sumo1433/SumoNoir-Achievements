@@ -27,13 +27,29 @@ pub struct Palette {
     pub round: f32,
 }
 
-/// The unlock toast in `theme`. `open` runs 0 to 1 while it comes in (themes that unfold use it).
+/// Unlock details shared by samples and actual notifications.
+#[derive(Clone, Copy)]
+pub struct Unlock {
+    pub id: u32,
+    pub hidden: bool,
+}
+
+impl From<u32> for Unlock {
+    fn from(id: u32) -> Self {
+        Self { id, hidden: false }
+    }
+}
+
+thread_local! {
+    static TOAST_PENDING: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+}
+
+/// The time is measured in multiples of the theme's entrance duration.
 #[allow(clippy::too_many_arguments)]
-/// `open` is the time since the toast started over `toast_in`: 0 to 1 while it comes in, then on.
 pub fn toast(
     theme: Theme,
     lang: Lang,
-    id: u32,
+    unlock: impl Into<Unlock>,
     name: &str,
     icon: Option<&Image>,
     got: usize,
@@ -42,24 +58,152 @@ pub fn toast(
     open: f32,
 ) -> Canvas {
     let w = crate::i18n::words(lang);
-    match theme {
-        Theme::Own => {
-            let mut c = crate::ui::toast(w, name, icon, got, total, s);
-            c.sheen(
-                18.0 * s,
-                18.0 * s,
-                540.0 * s,
-                96.0 * s,
-                48.0 * s,
-                (open * 0.3 - 0.35).max(0.0) / 3.6,
-                0.12,
-            );
-            let t = ease(open);
-            c.reveal(t, 0.0, (1.0 - t) * 16.0 * s, 0.94 + 0.06 * t)
+    let Unlock { id, hidden } = unlock.into();
+    let rare = crate::ps::tier(id) == crate::ps::Tier::Gold;
+    let sec = open * toast_in(theme);
+    TOAST_PENDING.set(sec < 0.5);
+    let (mut c, cx, cy, r, tint) = match theme {
+        Theme::Own => (
+            crate::ui::toast(w, name, icon, got, total, s),
+            66.0,
+            66.0,
+            36.0,
+            Rgba::hex(0xffcd74),
+        ),
+        Theme::Xbox => {
+            let c = crate::xbox::toast(w, id, name, icon, s, open);
+            let x = crate::xbox::medal_x(c.w as f32, s, open) / s;
+            (c, x, 48.0, 33.0, Rgba::hex(0x80ed83))
         }
-        Theme::Xbox => crate::xbox::toast(w, id, name, icon, s, open),
-        Theme::PlayStation => crate::ps::toast_motion(w, id, name, icon, s, open),
+        Theme::PlayStation => (
+            crate::ps::toast(w, id, name, icon, s),
+            54.0,
+            54.0,
+            30.0,
+            Rgba::hex(0xc5e0ff),
+        ),
+    };
+    let (cx, cy, r) = (cx * s, cy * s, r * s);
+    let flash = (1.0 - ((sec - 0.135) / 0.135).abs()).max(0.0);
+    if flash > 0.0 {
+        if theme == Theme::PlayStation {
+            let sz = r * 2.0;
+            c.rrect(cx - r, cy - r, sz, sz, 6.0 * s, tint.a(flash * 0.19));
+            c.rrect_line(
+                cx - r,
+                cy - r,
+                sz,
+                sz,
+                6.0 * s,
+                1.7 * s,
+                tint.a(flash * 0.85),
+            );
+            sparkle(
+                &mut c,
+                cx + 1.6 * r,
+                cy - r * 0.75,
+                flash * 6.0 * s,
+                Rgba::hex(0xfff2c8),
+            );
+        } else {
+            let radius = r * (0.92 + sec * 1.1);
+            c.arc(cx, cy, radius, 2.0 * s, 1.0, tint.a(flash * 0.85));
+            c.circle(cx, cy, r * 0.96, tint.a(flash * 0.21));
+        }
     }
+    if rare {
+        let k = (1.0 - ((sec - 0.25) / 0.22).abs()).max(0.0);
+        for (dx, dy, size) in [(0.75, -0.68, 8.0), (-0.77, 0.55, 5.0), (0.4, -1.0, 3.0)] {
+            sparkle(
+                &mut c,
+                cx + r * dx,
+                cy + r * dy,
+                size * s * k,
+                Rgba::hex(0xffedac),
+            );
+        }
+    }
+    // The large diamond already identifies the rare Xbox badge until art replaces it.
+    let badge = hidden || (rare && (theme != Theme::Xbox || (icon.is_some() && open > 0.64)));
+    if badge && (theme != Theme::Xbox || open > 0.25) {
+        let (x, y) = (cx + r * 0.72, cy + r * 0.68);
+        let dark = Rgba::hex(0x181926);
+        let colour = if hidden {
+            Rgba::hex(0xc5b9ff)
+        } else {
+            Rgba::hex(0xffdb87)
+        };
+        c.circle(x, y, 12.0 * s, dark);
+        c.circle(x, y, 10.0 * s, colour);
+        if hidden {
+            lock(&mut c, x, y, 15.0 * s, dark, colour, true);
+        } else {
+            diamond(&mut c, x, y, 6.0 * s, dark);
+        }
+    }
+    let phase = ((sec - 0.1) / 0.4).clamp(0.0, 1.0);
+    if phase > 0.0 && phase < 1.0 {
+        let (x, y, bw, bh, rad, strength) = match theme {
+            Theme::Own => (18.0, 18.0, 540.0, 96.0, 24.0, 0.16),
+            Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.21),
+            Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
+        };
+        c.sheen(x * s, y * s, bw * s, bh * s, rad * s, phase, strength);
+    }
+    let t = ease(open);
+    match theme {
+        Theme::Xbox => c,
+        Theme::Own => c.reveal(t, 0.0, ((1.0 - t) * 10.0 * s).round(), 1.0),
+        Theme::PlayStation => c.reveal(t, ((1.0 - t) * 12.0 * s).round(), 0.0, 1.0),
+    }
+}
+
+fn sparkle(c: &mut Canvas, x: f32, y: f32, r: f32, col: Rgba) {
+    if r < 0.5 {
+        return;
+    }
+    c.fill(
+        x - r - 1.0,
+        y - r - 1.0,
+        x + r + 1.0,
+        y + r + 1.0,
+        col.into(),
+        |px, py| {
+            let (u, v) = ((px - x).abs(), (py - y).abs());
+            r + 0.5 - u - v - 3.0 * u * v / r
+        },
+    );
+}
+
+pub fn diamond(c: &mut Canvas, x: f32, y: f32, r: f32, col: Rgba) {
+    c.fill(
+        x - r - 1.0,
+        y - r - 1.0,
+        x + r + 1.0,
+        y + r + 1.0,
+        col.into(),
+        |px, py| 0.5 + (r - (px - x).abs() - (py - y).abs()) * std::f32::consts::FRAC_1_SQRT_2,
+    );
+}
+
+pub fn lock(c: &mut Canvas, x: f32, y: f32, size: f32, col: Rgba, bg: Rgba, open: bool) {
+    let u = size / 24.0;
+    let offset = if open { 4.0 * u } else { 0.0 };
+    c.rrect_line(
+        x - 7.0 * u + offset,
+        y - 11.0 * u,
+        14.0 * u,
+        17.0 * u,
+        7.0 * u,
+        2.5 * u,
+        col,
+    );
+    if open {
+        c.rrect(x + 6.0 * u, y - 4.0 * u, 6.0 * u, 9.0 * u, 0.0, bg);
+    }
+    c.rrect(x - 9.0 * u, y - 2.0 * u, 18.0 * u, 13.0 * u, 3.0 * u, col);
+    c.circle(x, y + 3.0 * u, 2.0 * u, bg);
+    c.line(x, y + 3.0 * u, x, y + 7.0 * u, 2.0 * u, bg);
 }
 
 /// The list (or the settings page) in `theme`.
@@ -136,7 +280,8 @@ pub fn list<'a>(
     )
     .hash(&mut hasher);
     let key = hasher.finish();
-    let settled = st.motion.clock >= 0.55 && st.motion.clock - st.motion.changed_at >= 0.5;
+    let settled = !st.motion.moving();
+    LIST_PENDING.set(!settled);
     let stable = ListState {
         filter: st.filter,
         page: st.page,
@@ -163,76 +308,26 @@ pub fn list<'a>(
                 return c.clone();
             }
         }
-        PREVIOUS.with(|old| *old.borrow_mut() = cache.as_ref().map(|(_, c)| c.clone()));
         let c = draw();
         *cache = Some((key, c.clone()));
         c
     });
-    let phase = st.motion.clock / 8.0;
-    if settled {
-        match theme {
-            Theme::Own => c.sheen(42.0 * s, 118.0 * s, 1050.0 * s, 2.0 * s, s, phase, 0.28),
-            Theme::Xbox => c.sheen(
-                26.0 * s,
-                86.0 * s,
-                1088.0 * s,
-                4.0 * s,
-                2.0 * s,
-                phase,
-                0.22,
-            ),
-            Theme::PlayStation => c.sheen(
-                770.0 * s,
-                80.0 * s,
-                300.0 * s,
-                6.0 * s,
-                3.0 * s,
-                phase,
-                0.22,
-            ),
-        }
-    }
-    let (x, y, w, h, r, step, cols, pal) = match theme {
-        Theme::Own => (
-            42.0,
-            174.0,
-            520.0,
-            74.0,
-            14.0,
-            84.0,
-            2,
-            crate::ui::palette(),
-        ),
-        Theme::Xbox => (
-            26.0,
-            158.0,
-            540.0,
-            74.0,
-            4.0,
-            82.0,
-            2,
-            crate::xbox::palette(),
-        ),
-        Theme::PlayStation => (
-            30.0,
-            184.0,
-            1040.0,
-            74.0,
-            10.0,
-            82.0,
-            1,
-            crate::ps::palette(),
-        ),
+    let (x, y, w, h, step, cols, pal) = match theme {
+        Theme::Own => (45.0, 164.0, 520.0, 69.0, 79.0, 2, crate::ui::palette()),
+        Theme::Xbox => (26.0, 158.0, 540.0, 74.0, 82.0, 2, crate::xbox::palette()),
+        Theme::PlayStation => (40.0, 164.0, 1060.0, 74.0, 82.0, 1, crate::ps::palette()),
     };
     if !settled {
-        if st.motion.from_filter.is_some_and(|prev| prev != st.filter) {
+        let age = (st.motion.clock - st.motion.changed_at).max(0.0);
+        let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
+        if tab_changed && age < 0.28 {
             let (ty, tw, tx, style) = match theme {
-                Theme::Own => (130.0, 1050.0, 42.0, 0),
+                Theme::Own => (120.0, 1050.0, 45.0, 0),
                 Theme::Xbox => (108.0, 1088.0, 26.0, 1),
-                Theme::PlayStation => (128.0, 1040.0, 30.0, 0),
+                Theme::PlayStation => (110.0, 1060.0, 40.0, 2),
             };
             let mut strip =
-                c.background_strip(0, (ty * s) as usize, c.w, (42.0 * s).ceil() as usize);
+                c.background_strip(0, (ty * s) as usize, c.w, (38.0 * s).ceil() as usize);
             let all = pack.all_ids(p.items.keys().copied());
             tabs(
                 &mut strip,
@@ -249,17 +344,20 @@ pub fn list<'a>(
             );
             c.patch_region(&strip, 0, (ty * s) as usize);
         }
-        if matches!(
-            st.filter,
-            crate::ui::Filter::Hundred | crate::ui::Filter::Settings
-        ) {
+        if tab_changed
+            || st.motion.from_page != st.page
+            || matches!(
+                st.filter,
+                crate::ui::Filter::Hundred | crate::ui::Filter::Settings
+            )
+        {
             let width = c.w as f32 - x * s * 2.0;
             c.animate_rows(
                 x * s,
                 y * s,
                 width,
-                660.0 * s,
-                680.0 * s,
+                652.0 * s,
+                654.0 * s,
                 0.0,
                 1,
                 vec![row_motion(st, 0)],
@@ -283,7 +381,7 @@ pub fn list<'a>(
                 times,
             );
         }
-        if st.motion.clock < 0.55 {
+        if st.motion.clock < 0.48 {
             let all = pack.all_ids(p.items.keys().copied());
             let got = p.unlocked_among(&all);
             let frac = if theme == Theme::Xbox {
@@ -299,8 +397,8 @@ pub fn list<'a>(
             };
             if theme == Theme::Own {
                 let mut ring = c.background_strip(
-                    (1014.0 * s) as usize,
-                    (28.0 * s) as usize,
+                    (1017.0 * s) as usize,
+                    (22.0 * s) as usize,
                     (84.0 * s) as usize,
                     (84.0 * s) as usize,
                 );
@@ -313,12 +411,12 @@ pub fn list<'a>(
                     frac * fill_motion(st),
                     pal.accent,
                 );
-                c.patch_region(&ring, (1014.0 * s) as usize, (28.0 * s) as usize);
+                c.patch_region(&ring, (1017.0 * s) as usize, (22.0 * s) as usize);
             } else {
                 let (bx, by, bw, bh) = if theme == Theme::Xbox {
                     (26.0, 86.0, 1088.0, 4.0)
                 } else {
-                    (770.0, 80.0, 300.0, 6.0)
+                    (800.0, 70.0, 300.0, 6.0)
                 };
                 progress_patch(
                     &mut c,
@@ -330,6 +428,9 @@ pub fn list<'a>(
                     frac * fill_motion(st),
                 );
             }
+        }
+        let body_fill = ease(age / 0.38);
+        if age < 0.38 && (tab_changed || st.motion.from_page != st.page || st.motion.clock < 0.48) {
             if st.filter == crate::ui::Filter::Hundred {
                 let bw = c.w as f32 - x * s * 2.0;
                 progress_patch(
@@ -339,7 +440,7 @@ pub fn list<'a>(
                     (y + 96.0) * s,
                     bw,
                     8.0 * s,
-                    st.hundred.percent.unwrap_or(0.0) / 100.0 * fill_motion(st),
+                    st.hundred.percent.unwrap_or(0.0) / 100.0 * body_fill,
                 );
             } else {
                 let ids = crate::ui::visible(p, pack, st.filter);
@@ -352,9 +453,9 @@ pub fn list<'a>(
                     let e = p.get(*id);
                     if !e.unlocked() && e.pct > 0 && (!pack.is_hidden(*id) || st.reveal_hidden) {
                         let (dx, dy, barw, barh) = match theme {
-                            Theme::Own => (81.0, 62.0, 423.0, 4.0),
+                            Theme::Own => (75.0, 57.0, 429.0, 4.0),
                             Theme::Xbox => (80.0, 63.0, 446.0, 4.0),
-                            Theme::PlayStation => (82.0, 64.0, 768.0, 3.0),
+                            Theme::PlayStation => (82.0, 64.0, 744.0, 3.0),
                         };
                         let gap = if theme == Theme::Xbox { 8.0 } else { 10.0 };
                         let bar_palette = Palette {
@@ -372,17 +473,11 @@ pub fn list<'a>(
                             (y + (slot / cols) as f32 * step + dy) * s,
                             barw * s,
                             barh * s,
-                            e.pct as f32 / 100.0 * fill_motion(st),
+                            e.pct as f32 / 100.0 * body_fill,
                         );
                     }
                 }
             }
-        }
-        if st.motion.clock > 0.55
-            && (st.motion.from_filter.is_some_and(|prev| prev != st.filter)
-                || st.motion.from_page != st.page)
-        {
-            c.transition_from(PREVIOUS.with(|old| old.borrow().clone()));
         }
         c = finish_list(c, st);
     }
@@ -391,53 +486,21 @@ pub fn list<'a>(
         let sel =
             st.motion.from_sel as f32 + (st.settings.sel as f32 - st.motion.from_sel as f32) * age;
         let width = c.w as f32 - x * s * 2.0;
-        let mut highlight = selection_surface(width, s, &pal);
-        if settled {
-            highlight.sheen(0.0, 0.0, width, 46.0 * s, pal.round * s, phase, 0.035);
-        }
+        let highlight = selection_surface(width, s, &pal);
         c.patch_over(
             &highlight,
             (x * s) as usize,
-            ((y + sel * 50.0) * s) as usize,
+            ((y + sel * SETTING_STEP) * s) as usize,
         );
-    } else if settled && st.filter == crate::ui::Filter::Hundred {
-        c.sheen(
-            x * s,
-            (y + 96.0) * s,
-            (c.w as f32 / s - x * 2.0) * s,
-            8.0 * s,
-            4.0 * s,
-            phase,
-            0.18,
-        );
-    } else if settled {
-        let ids = crate::ui::visible(p, pack, st.filter);
-        if let Some(slot) = ids
-            .iter()
-            .skip(st.page * per_page(theme))
-            .take(per_page(theme))
-            .position(|id| p.get(*id).unlocked())
-        {
-            c.sheen(
-                (x + (slot % cols) as f32 * (w + if theme == Theme::Xbox { 8.0 } else { 10.0 }))
-                    * s,
-                (y + (slot / cols) as f32 * step) * s,
-                w * s,
-                h * s,
-                r * s,
-                phase,
-                0.035,
-            );
-        }
     }
     c.finish_patches();
     c
 }
 
 thread_local! {
-    // One live window, one immutable resting surface. The slow reflection is a tiny overlay.
+    // Flush one final settled frame even if a slow PC skips the end of a transition.
+    static LIST_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LIST_CACHE: std::cell::RefCell<Option<(u64,Canvas)>> = const { std::cell::RefCell::new(None) };
-    static PREVIOUS: std::cell::RefCell<Option<Canvas>> = const {std::cell::RefCell::new(None)};
     static DRAWN: std::cell::RefCell<Option<Drawn>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -464,32 +527,36 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 return c.clone();
             }
         }
-        let mut highlight = Canvas::new(width.ceil() as usize, (46.0 * s).ceil() as usize);
+        let mut highlight =
+            Canvas::new(width.ceil() as usize, (SETTING_HEIGHT * s).ceil() as usize);
         highlight.rrect(
             0.0,
             0.0,
             width,
-            46.0 * s,
+            SETTING_HEIGHT * s,
             pal.round * s,
             Paint::Linear(pal.pick, pal.pick.a(0.025), 0.0, 0.0, width, 0.0),
         );
+        let strong = pal.accent == crate::xbox::palette().accent;
         highlight.rrect_line(
             0.0,
             0.0,
             width,
-            46.0 * s,
+            SETTING_HEIGHT * s,
             pal.round * s,
-            s,
+            if strong { 2.0 * s } else { 1.4 * s },
             Paint::Linear(
-                pal.accent.a(0.65),
-                pal.accent.a(0.12),
+                pal.accent.a(0.88),
+                pal.accent.a(if strong { 0.85 } else { 0.32 }),
                 0.0,
                 0.0,
                 0.0,
-                46.0 * s,
+                SETTING_HEIGHT * s,
             ),
         );
-        highlight.rrect(s, 12.0 * s, 3.0 * s, 22.0 * s, 1.5 * s, pal.accent);
+        if !strong {
+            highlight.rrect(s, 10.0 * s, 3.0 * s, 20.0 * s, 1.5 * s, pal.accent);
+        }
 
         *cache = Some((key, highlight.clone()));
         highlight
@@ -528,9 +595,31 @@ fn progress_patch(c: &mut Canvas, pal: &Palette, x: f32, y: f32, w: f32, h: f32,
 
 /// A key on the keyboard.
 pub fn keycap(c: &mut Canvas, pal: &Palette, x: f32, y: f32, label: &str, s: f32) -> f32 {
-    let px = 13.0 * s;
+    let px = (13.0 * s).max(9.0);
     let tw = crate::text::width(label, px, 700) + 14.0 * s;
-    c.rrect(x, y, tw, 24.0 * s, pal.round * s, pal.chip);
+    c.rrect(
+        x,
+        y + 2.0 * s,
+        tw,
+        24.0 * s,
+        pal.round * s,
+        Rgba::hex(0x060711).a(0.6),
+    );
+    c.rrect(
+        x,
+        y,
+        tw,
+        24.0 * s,
+        pal.round * s,
+        Paint::Linear(
+            pal.chip.mix(pal.text, 0.12),
+            pal.chip,
+            x,
+            y,
+            x,
+            y + 24.0 * s,
+        ),
+    );
     c.rrect_line(x, y, tw, 24.0 * s, pal.round * s, 1.0 * s, pal.line);
     c.text(label, x, y, tw, 24.0 * s, px, 700, pal.text, Align::Center);
     tw
@@ -538,7 +627,7 @@ pub fn keycap(c: &mut Canvas, pal: &Palette, x: f32, y: f32, label: &str, s: f32
 
 /// A shoulder button (LB, L1), drawn as the pill it is on the pad.
 fn shoulder(c: &mut Canvas, pal: &Palette, x: f32, y: f32, label: &str, s: f32) -> f32 {
-    let px = 12.0 * s;
+    let px = (12.0 * s).max(9.0);
     let tw = crate::text::width(label, px, 700) + 16.0 * s;
     c.rrect(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, pal.chip);
     c.rrect_line(x, y + 2.0 * s, tw, 20.0 * s, 10.0 * s, 1.0 * s, pal.line);
@@ -589,6 +678,7 @@ fn face(c: &mut Canvas, pal: &Palette, x: f32, y: f32, button: u16, device: Devi
     let r = 12.0 * s;
     let (cx, cy) = (x + r, y + r);
     c.circle(cx, cy, r, pal.chip);
+    c.arc(cx, cy, r, s.max(0.9), 1.0, pal.sub.a(0.65));
     if device == Device::PlayStation {
         let k = r * 0.42;
         match button {
@@ -597,8 +687,7 @@ fn face(c: &mut Canvas, pal: &Palette, x: f32, y: f32, button: u16, device: Devi
                 c.line(cx - k, cy + k, cx + k, cy - k, 2.0 * s, pal.text);
             }
             _ => {
-                c.circle(cx, cy, k * 1.1, pal.text);
-                c.circle(cx, cy, k * 1.1 - 2.0 * s, pal.chip);
+                c.arc(cx, cy, k * 1.18, (2.0 * s).max(1.1), 1.0, pal.text);
             }
         }
     } else {
@@ -731,6 +820,10 @@ pub fn footer(
     kx
 }
 
+// Leave the bottom 58 units free for confirmation and key capture messages.
+const SETTING_STEP: f32 = 43.0;
+const SETTING_HEIGHT: f32 = SETTING_STEP - 3.0;
+
 /// One line of the settings page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
@@ -807,8 +900,8 @@ fn settings_draw(
     clock: f32,
     s: f32,
 ) {
-    let rh = 46.0 * s;
-    let gap = 4.0 * s;
+    let rh = SETTING_HEIGHT * s;
+    let gap = (SETTING_STEP - SETTING_HEIGHT) * s;
     let col = w * 0.52;
     let sy = y + sel * (rh + gap);
     // Cached frames defer the moving highlight until after the content surface is drawn.
@@ -908,13 +1001,20 @@ fn settings_draw(
                 .map(|k| crate::text::width(k, 13.0 * s, 700) + 14.0 * s)
                 .sum::<f32>()
                 + row.value.matches('+').count() as f32 * 13.0 * s;
-            key_chord(c, pal, vx + vw - tw, ry + 11.0 * s, &row.value, s);
+            key_chord(
+                c,
+                pal,
+                vx + vw - tw,
+                ry + (rh - 24.0 * s) / 2.0,
+                &row.value,
+                s,
+            );
         } else if i == 5 || i == 7 {
             let off = crate::i18n::ALL
                 .iter()
                 .any(|l| row.value == crate::i18n::settings_words(*l).off);
             let bx = vx + vw - 44.0 * s;
-            let by = ry + 13.0 * s;
+            let by = ry + (rh - 22.0 * s) / 2.0;
             c.text(
                 &row.value,
                 vx,
@@ -993,14 +1093,41 @@ pub fn trophy(c: &mut Canvas, cx: f32, cy: f32, r: f32, fg: Rgba, bg: Rgba) {
 }
 
 pub fn trophy_paint(c: &mut Canvas, cx: f32, cy: f32, r: f32, fg: Paint, bg: Rgba) {
+    let u = r / 16.0;
     for side in [-1.0, 1.0] {
-        c.circle(cx + side * 0.36 * r, cy - 0.22 * r, 0.2 * r, fg);
-        c.circle(cx + side * 0.36 * r, cy - 0.22 * r, 0.1 * r, bg);
+        c.rrect_line(
+            cx + if side < 0.0 { -12.0 * u } else { 4.0 * u },
+            cy - 8.0 * u,
+            8.0 * u,
+            10.0 * u,
+            4.0 * u,
+            (2.0 * u).max(0.85),
+            fg,
+        );
     }
-    c.rrect(cx - 0.36 * r, cy - 0.5 * r, 0.72 * r, 0.62 * r, 0.3 * r, fg);
-    c.rrect(cx - 0.36 * r, cy - 0.5 * r, 0.72 * r, 0.2 * r, 0.0, fg);
-    c.rrect(cx - 0.07 * r, cy + 0.05 * r, 0.14 * r, 0.3 * r, 0.0, fg);
-    c.rrect(cx - 0.3 * r, cy + 0.32 * r, 0.6 * r, 0.14 * r, 0.04 * r, fg);
+    c.rrect(cx - 1.5 * u, cy, 3.0 * u, 9.0 * u, u, fg);
+    c.rrect(cx - 7.0 * u, cy - 10.0 * u, 14.0 * u, 14.0 * u, 7.0 * u, fg);
+    c.rrect(cx - 7.0 * u, cy - 10.0 * u, 14.0 * u, 7.0 * u, 1.0 * u, fg);
+    c.rrect(cx - 8.0 * u, cy - 11.0 * u, 16.0 * u, 2.0 * u, u, fg);
+    c.rrect(cx - 6.0 * u, cy + 8.0 * u, 12.0 * u, 2.8 * u, u, fg);
+    if r > 10.0 {
+        c.line(
+            cx - 4.0 * u,
+            cy - 7.0 * u,
+            cx - 4.0 * u,
+            cy - 3.0 * u,
+            1.5 * u,
+            bg.a(0.36),
+        );
+        c.line(
+            cx - 2.0 * u,
+            cy + 6.0 * u,
+            cx + 2.0 * u,
+            cy + 6.0 * u,
+            1.6 * u,
+            fg,
+        );
+    }
 }
 
 /// Achievements on one page of the list in `theme`.
@@ -1028,15 +1155,14 @@ pub fn toast_in(theme: Theme) -> f32 {
 
 /// Whether the list should be drawn again next frame: while it opens and right after a change.
 /// Themes with motion that keeps going can say yes for longer.
-pub fn list_animating(_theme: Theme, _st: &ListState) -> bool {
-    // An eight-second reflection stays subtle, but requires the runtime's frame clock.
-    true
+pub fn list_animating(_theme: Theme, st: &ListState) -> bool {
+    st.motion.moving() || LIST_PENDING.get()
 }
 
 /// Whether the toast should be drawn again next frame; `open` is the time since it started
 /// over `toast_in` (1 when it is fully in, more after).
-pub fn toast_live(_theme: Theme, _open: f32) -> bool {
-    true
+pub fn toast_live(theme: Theme, open: f32) -> bool {
+    open * toast_in(theme) < 0.5 || TOAST_PENDING.get()
 }
 
 pub fn ease(t: f32) -> f32 {
@@ -1081,7 +1207,7 @@ pub fn fill_motion(st: &ListState) -> f32 {
 
 pub fn finish_list(c: Canvas, st: &ListState) -> Canvas {
     let t = ease(st.motion.clock / 0.3);
-    c.reveal(t, 0.0, (1.0 - t) * 10.0, 0.975 + 0.025 * t)
+    c.reveal(t, 0.0, ((1.0 - t) * 14.0).round(), 1.0)
 }
 
 /// A single moving tab indicator, with label metrics stable across selection changes.
@@ -1151,15 +1277,19 @@ pub fn tabs(
     }
     for (i, (_, text)) in labels.iter().enumerate() {
         let (tx, tw) = positions[i];
-        if style != 1 && i != cur {
+        if style == 0 && i != cur {
             c.rrect_line(tx, y, tw, 34.0 * s, 17.0 * s, 1.0 * s, pal.line);
         }
-        let col = if style != 1 && i == cur {
-            pal.text.mix(pal.on_accent, t)
-        } else if i == cur {
-            pal.text
+        let center = tx + tw * 0.5;
+        let coverage = ((center - ix).min(ix + iw - center) / (tw * 0.38)).clamp(0.0, 1.0);
+        let col = if style == 1 {
+            if i == cur {
+                pal.text
+            } else {
+                pal.sub
+            }
         } else {
-            pal.sub
+            pal.sub.mix(pal.on_accent, coverage)
         };
         c.text(text, tx, y, tw, 34.0 * s, fs, 600, col, Align::Center);
     }

@@ -16,12 +16,13 @@ pub enum Item {
     Hidden,
     Key,
     Pad,
+    TestNotification,
     Reset,
     Restore,
 }
 
-pub const ITEMS: [Item; 12] =
-    [Item::Theme, Item::Language, Item::Place, Item::Time, Item::Size, Item::Sound, Item::Volume, Item::Hidden, Item::Key, Item::Pad, Item::Reset, Item::Restore];
+pub const ITEMS: [Item; 13] =
+    [Item::Theme, Item::Language, Item::Place, Item::Time, Item::Size, Item::Sound, Item::Volume, Item::Hidden, Item::Key, Item::Pad, Item::TestNotification, Item::Reset, Item::Restore];
 
 /// Keys the list can take: larp has F6 to F10.
 const KEYS: [&str; 7] = ["F1", "F2", "F3", "F4", "F5", "F11", "F12"];
@@ -54,6 +55,7 @@ pub fn view(cfg: &Config, lang: Lang, sel: usize, note: &str, ps: bool) -> Setti
                 Item::Hidden => (w.hidden, (if cfg.reveal_hidden { w.on } else { w.off }).to_string(), false),
                 Item::Key => (w.key, key_name(cfg.key), false),
                 Item::Pad => (w.pad, pad_name(cfg.pad, ps), false),
+                Item::TestNotification => (w.test_notification, w.show_sample.to_string(), true),
                 Item::Reset => (w.reset, w.reset_do.to_string(), true),
                 Item::Restore => (w.restore, w.restore_do.to_string(), true),
             };
@@ -93,7 +95,7 @@ pub fn change(cfg: &mut Config, item: Item, dir: i32) -> bool {
             cfg.key = key_code(step(&KEYS, cur, dir)).unwrap_or(cfg.key);
             // a combination steps on from the default key
         }
-        Item::Pad | Item::Reset | Item::Restore => {}
+        Item::Pad | Item::TestNotification | Item::Reset | Item::Restore => {}
     }
     *cfg != before
 }
@@ -101,6 +103,19 @@ pub fn change(cfg: &mut Config, item: Item, dir: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_notification_is_an_action_in_every_language() {
+        let mut cfg = Config::default();
+        let idx = ITEMS.iter().position(|i| *i == Item::TestNotification).unwrap();
+        for lang in i18n::ALL {
+            let v = view(&cfg, lang, idx, "", false);
+            let row = &v.rows[idx];
+            assert!(row.action && !row.label.is_empty() && !row.value.is_empty());
+        }
+        assert!(!change(&mut cfg, ITEMS[idx], 1));
+        assert!(!change(&mut cfg, ITEMS[idx], -1));
+    }
 
     #[test]
     fn left_and_right() {
