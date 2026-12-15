@@ -15,7 +15,7 @@ const TOAST: Rgba = Rgba::hex(0x232428);
 const CHIP: Rgba = Rgba(1.0, 1.0, 1.0, 0.14);
 const WHITE: Rgba = Rgba::hex(0xffffff);
 const GREY: Rgba = Rgba::hex(0xb3b8c6);
-const DIM: Rgba = Rgba::hex(0x6a7186);
+const DIM: Rgba = Rgba::hex(0x9ca8bb);
 const BRONZE: Rgba = Rgba::hex(0xd08a55);
 const SILVER: Rgba = Rgba::hex(0xc5ccd8);
 const GOLD: Rgba = Rgba::hex(0xf0c75e);
@@ -65,7 +65,7 @@ fn tier_colour(t: Tier) -> Rgba {
 
 /// A tier cup: the trophy shape in the tier's metal, shaded top to bottom.
 fn cup(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba, lit: bool, bg: Rgba) {
-    let col = if lit { col } else { col.mix(DIM, 0.62).a(0.72) };
+    let col = if lit { col } else { col.mix(DIM, 0.42).a(0.86) };
     skin::trophy_paint(
         c,
         cx,
@@ -94,7 +94,7 @@ pub fn toast(w:&Words,id:u32,name:&str,icon:Option<&Image>,s:f32)->Canvas {
     else {cup(&mut c,54.0*s,54.0*s,28.0*s,tier_colour(tier(id)),true,TOAST);}
     cup(&mut c,112.0*s,39.0*s,13.0*s,tier_colour(tier(id)),true,TOAST);
     c.caption(name,136.0*s,20.0*s,bw-146.0*s,38.0*s,21.0*s,500,WHITE,Align::Left);
-    c.text(w.unlocked_toast,101.0*s,56.0*s,bw-110.0*s,29.0*s,17.0*s,400,Rgba::hex(0xdadade),Align::Left);
+    c.text(w.trophy_toast,101.0*s,56.0*s,bw-110.0*s,29.0*s,17.0*s,400,Rgba::hex(0xdadade),Align::Left);
     c
 }
 
@@ -105,11 +105,12 @@ pub fn list<'a>(lang:Lang,pack:&Pack,p:&Progress,icons:&dyn Fn(u32)->Option<&'a 
     let all=pack.all_ids(p.items.keys().copied());
     let got=p.unlocked_among(&all);
     let frac=got as f32/all.len().max(1) as f32;
-    c.text(w.title,60.0*s,25.0*s,580.0*s,60.0*s,42.0*s,400,WHITE,Align::Left);
+    c.text(w.trophies,60.0*s,25.0*s,580.0*s,60.0*s,42.0*s,400,WHITE,Align::Left);
     c.text(&pack.label,60.0*s,80.0*s,460.0*s,26.0*s,19.0*s,400,GREY,Align::Left);
     let mut cx=605.0*s;
-    for (col,n) in [(PLATINUM,usize::from(got>0 && got==all.len())),(GOLD,0),(SILVER,0),(BRONZE,0)] {
-        let n=if col==PLATINUM {n} else {all.iter().filter(|id|p.get(**id).unlocked() && tier_colour(tier(**id))==col).count()};
+    for level in [None,Some(Tier::Gold),Some(Tier::Silver),Some(Tier::Bronze)] {
+        let col=level.map_or(PLATINUM,tier_colour);
+        let n=level.map_or_else(||usize::from(got>0 && got==all.len()), |level| all.iter().filter(|id|p.get(**id).unlocked() && tier(**id)==level).count());
         cup(&mut c,cx,67.0*s,18.0*s,col,true,BG_TOP);
         c.text(&n.to_string(),cx+22.0*s,48.0*s,53.0*s,38.0*s,24.0*s,400,WHITE,Align::Left);
         cx+=89.0*s;
@@ -130,7 +131,7 @@ pub fn list<'a>(lang:Lang,pack:&Pack,p:&Progress,icons:&dyn Fn(u32)->Option<&'a 
         if selected {
             c.rrect(60.0*s,y,876.0*s,108.0*s,12.0*s,WHITE.a(0.105));
             c.rrect_line(60.0*s,y,876.0*s,108.0*s,12.0*s,2.5*s,Paint::Linear(WHITE,GREY,60.0*s,y,935.0*s,y));
-            c.rrect(976.0*s,179.0*s,404.0*s,560.0*s,16.0*s,Rgba::hex(0x212831).a(0.86));
+            c.rrect(976.0*s,179.0*s,404.0*s,560.0*s,16.0*s,Rgba::hex(0x242b35).a(0.86));
             if let Some(img)=icon {c.image(img,1078.0*s,225.0*s,200.0*s,10.0*s,false);}
             else if secret {skin::lock(&mut c,1178.0*s,325.0*s,100.0*s,GREY,BG_TOP,false);}
             else {cup(&mut c,1178.0*s,325.0*s,85.0*s,metal,done,BG_TOP);}

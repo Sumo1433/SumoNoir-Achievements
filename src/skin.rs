@@ -61,14 +61,14 @@ pub fn toast(
     let Unlock { id, hidden } = unlock.into();
     let rare = crate::ps::tier(id) == crate::ps::Tier::Gold;
     let sec = open * toast_in(theme);
-    TOAST_PENDING.set(sec < 0.5);
+    TOAST_PENDING.set(sec < toast_in(theme).max(0.5));
     let (mut c, cx, cy, r, tint) = match theme {
         Theme::Own => (
             crate::ui::toast(w, name, icon, got, total, s),
             66.0,
             66.0,
             36.0,
-            Rgba::hex(0xffcd74),
+            Rgba::hex(0x51fff0),
         ),
         Theme::Xbox => {
             let c = crate::xbox::toast(w, id, name, icon, s, open);
@@ -85,6 +85,13 @@ pub fn toast(
     };
     let (cx, cy, r) = (cx * s, cy * s, r * s);
     let flash = (1.0 - ((sec - 0.135) / 0.135).abs()).max(0.0);
+    if theme == Theme::Own && flash > 0.0 {
+        c.rrect_line(18.0*s,18.0*s,540.0*s,96.0*s,16.0*s,3.0*s,Rgba::hex(0xfff3da).a(flash));
+        c.rrect(18.0*s,18.0*s,540.0*s,96.0*s,16.0*s,Rgba::hex(0xff76c6).a(flash*0.19));
+        for (x,y,r) in [(103.0,27.0,18.0),(484.0,86.0,11.0),(32.0,103.0,9.0)] {
+            sparkle(&mut c,x*s,y*s,r*s*flash,Rgba::hex(0xffffda));
+        }
+    }
     if flash > 0.0 {
         if theme == Theme::PlayStation {
             let sz = r * 2.0;
@@ -144,7 +151,7 @@ pub fn toast(
     let phase = ((sec - 0.1) / 0.4).clamp(0.0, 1.0);
     if phase > 0.0 && phase < 1.0 {
         let (x, y, bw, bh, rad, strength) = match theme {
-            Theme::Own => (18.0, 18.0, 540.0, 96.0, 24.0, 0.16),
+            Theme::Own => (18.0, 18.0, 540.0, 96.0, 16.0, 0.27),
             Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.21),
             Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
         };
@@ -988,7 +995,7 @@ pub fn pages(theme: Theme, count: usize) -> usize {
 /// How long the toast takes to come in, in seconds.
 pub fn toast_in(theme: Theme) -> f32 {
     match theme {
-        Theme::Xbox => 0.5,
+        Theme::Xbox => 0.58,
         Theme::PlayStation => 0.25,
         Theme::Own => 0.3,
     }
@@ -1003,7 +1010,7 @@ pub fn list_animating(_theme: Theme, st: &ListState) -> bool {
 /// Whether the toast should be drawn again next frame; `open` is the time since it started
 /// over `toast_in` (1 when it is fully in, more after).
 pub fn toast_live(theme: Theme, open: f32) -> bool {
-    open * toast_in(theme) < 0.5 || TOAST_PENDING.get()
+    open * toast_in(theme) < toast_in(theme).max(0.5) || TOAST_PENDING.get()
 }
 
 pub fn ease(t: f32) -> f32 {
@@ -1070,13 +1077,14 @@ pub fn tabs(
         .into_iter()
         .map(|(f, n, k)| (f, k.map_or(n.to_string(), |k| format!("{n}  {k}"))))
         .collect();
+    let w=w.min(920.0*s);
     let natural: f32 = labels
         .iter()
-        .map(|(_, t)| crate::text::width(t, 15.0 * s, 600) + 30.0 * s)
+        .map(|(_, t)| crate::text::width(t, 18.0 * s, 600) + 30.0 * s)
         .sum::<f32>()
         + 40.0 * s;
     let ratio = (w / natural).min(1.0);
-    let fs = 15.0 * s * ratio;
+    let fs = 18.0 * s * ratio;
     let mut positions = Vec::new();
     let mut tx = x;
     for (_, t) in &labels {
@@ -1197,15 +1205,10 @@ pub fn hundred_body<'a>(
     let foot = y + h - 42.0 * s;
     let gap = 14.0 * s;
     let cw = (w - gap * 2.0) / 3.0;
-    let most = (0..3u8)
-        .map(|g| v.goals.iter().filter(|x| x.group == g).count())
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    let rh = ((foot - top - 64.0 * s) / most as f32).min(32.0 * s);
     for group in 0..3u8 {
         let gx = x + group as f32 * (cw + gap);
         let lines: Vec<_> = v.goals.iter().filter(|g| g.group == group).collect();
+        let rh = ((foot-top-56.0*s)/lines.len().max(1) as f32).min(32.0*s);
         let share: u32 = lines.iter().map(|g| g.weight as u32).sum();
         let done_count = lines
             .iter()
@@ -1276,7 +1279,7 @@ pub fn hundred_body<'a>(
             );
         }
         for (i, g) in lines.iter().enumerate() {
-            let ry = top + 56.0 * s + i as f32 * rh;
+            let ry = top + 51.0 * s + i as f32 * rh;
             let done = g.have.is_some_and(|n| n >= g.need);
             let num = |n: u32| crate::saves::number(n, g.money, lang);
             let count = match g.have {
@@ -1288,7 +1291,7 @@ pub fn hundred_body<'a>(
                 ),
                 None => format!("? / {}", num(g.need)),
             };
-            let fs = (rh * 0.51).min(14.0 * s);
+            let fs = (rh * 0.73).min(15.0 * s);
             let cwid = crate::text::width(&count, fs, 600) + 6.0 * s;
             let col = if done {
                 pal.accent
@@ -1297,7 +1300,7 @@ pub fn hundred_body<'a>(
             } else {
                 pal.sub.a(0.78)
             };
-            let cy = ry + (rh - 5.0 * s) * 0.5;
+            let cy = ry + (rh - 3.0 * s) * 0.5;
             if done {
                 c.line(ix, cy, ix + 3.0 * s, cy + 3.0 * s, 1.3 * s, col);
                 c.line(
@@ -1318,7 +1321,7 @@ pub fn hundred_body<'a>(
                 ix + 14.0 * s,
                 ry,
                 nw,
-                rh - 5.0 * s,
+                rh - 3.0 * s,
                 name_fs,
                 400,
                 col,
@@ -1329,7 +1332,7 @@ pub fn hundred_body<'a>(
                 ix + iw - cwid,
                 ry,
                 cwid,
-                rh - 5.0 * s,
+                rh - 3.0 * s,
                 fs,
                 600,
                 col,
@@ -1339,7 +1342,7 @@ pub fn hundred_body<'a>(
                 let f = (n as f32 / g.need.max(1) as f32).min(1.0);
                 c.rrect(
                     ix + 14.0 * s,
-                    ry + rh - 4.0 * s,
+                    ry + rh - 2.0 * s,
                     iw - 14.0 * s,
                     1.5 * s,
                     0.75 * s,
@@ -1348,7 +1351,7 @@ pub fn hundred_body<'a>(
                 if f > 0.0 {
                     c.rrect(
                         ix + 14.0 * s,
-                        ry + rh - 4.0 * s,
+                        ry + rh - 2.0 * s,
                         ((iw - 14.0 * s) * f).max(1.5 * s),
                         1.5 * s,
                         0.75 * s,
@@ -1367,7 +1370,7 @@ pub fn hundred_body<'a>(
         22.0 * s,
         13.0 * s,
         400,
-        pal.dim,
+        pal.sub,
         Align::Center,
     );
 }

@@ -138,6 +138,8 @@ fn time_in_game() {
 /// Every piece of text the mod shows.
 pub struct Words {
     pub title: &'static str,
+    pub trophies: &'static str,
+    pub trophy_toast: &'static str,
     pub unlocked_toast: &'static str,
     /// "{n} of {m}"
     pub n_of_m: &'static str,
@@ -205,6 +207,8 @@ fn civil(days: u64) -> (i64, u32, u32) {
 
 static EN: Words = Words {
     title: "Achievements",
+    trophies: "Trophies",
+    trophy_toast: "You earned a trophy!",
     unlocked_toast: "Achievement unlocked",
     n_of_m: "{n} of {m}",
     all: "All",
@@ -222,6 +226,8 @@ static EN: Words = Words {
 };
 static RU: Words = Words {
     title: "Достижения",
+    trophies: "Призы",
+    trophy_toast: "Вы получили приз!",
     unlocked_toast: "Достижение получено",
     n_of_m: "{n} из {m}",
     all: "Все",
@@ -239,6 +245,8 @@ static RU: Words = Words {
 };
 static UK: Words = Words {
     title: "Досягнення",
+    trophies: "Трофеї",
+    trophy_toast: "Ви отримали трофей!",
     unlocked_toast: "Досягнення отримано",
     n_of_m: "{n} з {m}",
     all: "Усі",
@@ -256,6 +264,8 @@ static UK: Words = Words {
 };
 static DE: Words = Words {
     title: "Erfolge",
+    trophies: "Trophäen",
+    trophy_toast: "Du hast eine Trophäe erhalten!",
     unlocked_toast: "Erfolg freigeschaltet",
     n_of_m: "{n} von {m}",
     all: "Alle",
@@ -273,6 +283,8 @@ static DE: Words = Words {
 };
 static FR: Words = Words {
     title: "Succès",
+    trophies: "Trophées",
+    trophy_toast: "Vous avez obtenu un trophée !",
     unlocked_toast: "Succès débloqué",
     n_of_m: "{n} sur {m}",
     all: "Tous",
@@ -290,6 +302,8 @@ static FR: Words = Words {
 };
 static ES: Words = Words {
     title: "Logros",
+    trophies: "Trofeos",
+    trophy_toast: "¡Has ganado un trofeo!",
     unlocked_toast: "Logro desbloqueado",
     n_of_m: "{n} de {m}",
     all: "Todos",
@@ -307,6 +321,8 @@ static ES: Words = Words {
 };
 static IT: Words = Words {
     title: "Obiettivi",
+    trophies: "Trofei",
+    trophy_toast: "Hai ottenuto un trofeo!",
     unlocked_toast: "Obiettivo sbloccato",
     n_of_m: "{n} su {m}",
     all: "Tutti",
@@ -324,6 +340,8 @@ static IT: Words = Words {
 };
 static PL: Words = Words {
     title: "Osiągnięcia",
+    trophies: "Trofea",
+    trophy_toast: "Zdobyto trofeum!",
     unlocked_toast: "Odblokowano osiągnięcie",
     n_of_m: "{n} z {m}",
     all: "Wszystkie",
@@ -341,6 +359,8 @@ static PL: Words = Words {
 };
 static PT: Words = Words {
     title: "Conquistas",
+    trophies: "Troféus",
+    trophy_toast: "Você ganhou um troféu!",
     unlocked_toast: "Conquista desbloqueada",
     n_of_m: "{n} de {m}",
     all: "Todas",
@@ -358,6 +378,8 @@ static PT: Words = Words {
 };
 static TR: Words = Words {
     title: "Başarımlar",
+    trophies: "Kupalar",
+    trophy_toast: "Bir kupa kazandın!",
     unlocked_toast: "Başarım açıldı",
     n_of_m: "{n} / {m}",
     all: "Tümü",
@@ -375,6 +397,8 @@ static TR: Words = Words {
 };
 static ZH_CN: Words = Words {
     title: "成就",
+    trophies: "奖杯",
+    trophy_toast: "您获得了一个奖杯！",
     unlocked_toast: "成就已解锁",
     n_of_m: "{n} / {m}",
     all: "全部",
@@ -392,6 +416,8 @@ static ZH_CN: Words = Words {
 };
 static ZH_TW: Words = Words {
     title: "成就",
+    trophies: "獎盃",
+    trophy_toast: "您獲得了一個獎盃！",
     unlocked_toast: "成就已解鎖",
     n_of_m: "{n} / {m}",
     all: "全部",

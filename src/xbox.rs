@@ -9,10 +9,10 @@ use crate::progress::Progress;
 use crate::skin::{self, Palette};
 use crate::ui::{label, ListState};
 
-const GREEN: Rgba = Rgba::hex(0x107c10);
-const GREEN_LIGHT: Rgba = Rgba::hex(0x70d65b);
+const GREEN: Rgba = Rgba::hex(0x108313);
+const GREEN_LIGHT: Rgba = Rgba::hex(0x68dc48);
 const PANEL: Rgba = Rgba::hex(0x1b1b1c);
-const TOAST: Rgba = Rgba::hex(0x252526);
+const TOAST: Rgba = Rgba::hex(0x1b1b1b);
 const CARD: Rgba = Rgba::hex(0x2c2c2e);
 const CHIP: Rgba = Rgba::hex(0x3c3c3f);
 const WHITE: Rgba = Rgba::hex(0xffffff);
@@ -95,11 +95,11 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
     let x=cx-40.0*s;
     let bw=width-x*2.0;
     if open>0.30 {
-        c.rrect(x,8.0*s,bw,80.0*s,40.0*s,Paint::Linear(accent,TOAST,x,cy,x+bw*0.65,cy));
+        c.rrect(x,8.0*s,bw,80.0*s,40.0*s,Paint::Linear(accent,TOAST,x,cy,x+bw*0.44,cy));
         let tx=cx+52.0*s;
         let tw=width-132.0*s;
-        if open>0.54 {
-            c.opacity(ease_out((open-0.54)/0.43));
+        if open>0.44 {
+            c.opacity(ease_out((open-0.44)/0.32));
             c.text(w.unlocked_toast,tx,18.0*s,tw,28.0*s,20.0*s,600,WHITE,Align::Left);
             c.caption(&line,tx,44.0*s,tw,38.0*s,19.0*s,500,WHITE,Align::Left);
             c.opacity(1.0);
@@ -111,8 +111,8 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
         skin::diamond(&mut c,cx,cy,r*0.7,WHITE);
         skin::diamond(&mut c,cx,cy,r*0.46,accent);
     }else{skin::trophy(&mut c,cx,cy,r*0.86,WHITE,accent);}
-    if let Some(img)=icon.filter(|_|open>0.76){
-        c.opacity(ease_out((open-0.76)/0.24));
+    if let Some(img)=icon.filter(|_|open>0.83){
+        c.opacity(ease_out((open-0.83)/0.17));
         c.image(img,cx-r,cy-r,2.0*r,r,false);
         c.opacity(1.0);
     }

@@ -236,9 +236,11 @@ fn main() {
                 ..Default::default()
             };
             st.filter = Filter::Unlocked;
+            st.cursor = 3;
             draw(&st, 1.0, "tab");
             st.motion.clock = 2.0;
             st.filter = Filter::Hundred;
+            st.cursor = 0;
             draw(&st, 1.0, "100");
             st.filter = Filter::Settings;
             let cfg = Config {
@@ -520,6 +522,12 @@ fn main() {
                     st.settings.sel = 10;
                     st.motion.changed_at = 4.6;
                     st.motion.from_filter = Some(Filter::Settings);
+                }
+                if time >= 0.85 && time < 1.4 {
+                    st.cursor=1;
+                    st.motion.changed_at=0.85;
+                    st.motion.from_filter=Some(Filter::All);
+                    st.motion.from_sel=0;
                 }
                 let panel = skin::list(theme, lang, &pack, &p, &icon, &st, scale);
                 let sample = time >= 4.95;

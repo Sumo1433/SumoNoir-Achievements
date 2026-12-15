@@ -197,7 +197,7 @@ fn client(h: HANDLE) -> Option<RECT> {
         GetClientRect(h, &mut r);
         let mut p = POINT::default();
         ClientToScreen(h, &mut p);
-        (r.bottom > 100).then(|| RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
+        (r.bottom > 100 && r.right > 100).then(|| RECT { left: p.x, top: p.y, right: p.x + r.right, bottom: p.y + r.bottom })
     }
 }
 
@@ -317,6 +317,8 @@ impl Icons {
 /// A toast on screen: what it shows, when it started, its scale; `px` is the last drawing.
 struct Toast {
     sample: bool,
+    sounded: bool,
+    last_present: Option<(i32, i32, u8)>,
     id: u32,
     name: String,
     got: usize,
@@ -797,6 +799,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
                 present(list_win, TOPMOST, &c.bgra(), c.w, c.h, (x, y), 255);
+                if let Some(tt) = &mut toast { tt.last_present = None; }
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
                 if st.motion.changed_at == now {
                     st.motion.changed_at += t_draw.elapsed().as_secs_f32();
@@ -827,18 +830,18 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let w = i18n::words(lang);
                 let (name, _, _) = ui::label(w, &pack, &progress, id, next.is_some());
                 let got = progress.unlocked_among(&all);
-                toast = Some(Toast { sample: next.is_none(), id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
-                if cfg.sound && cfg.volume > 0 {
-                    unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
-                }
+                toast = Some(Toast { sounded: false, last_present: None, sample: next.is_none(), id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
+
             }
         }
+        let mut toast_moving = false;
         if let Some(tt) = &mut toast {
             let t = tt.t0.elapsed().as_secs_f32();
             let tin = skin::toast_in(cfg.theme);
             let hold = cfg.toast_seconds;
             // themes that unfold are drawn again while they come in
-            if tt.px.1 == 0 || skin::toast_live(cfg.theme, t / tin) {
+            toast_moving = tt.px.1 == 0 || skin::toast_live(cfg.theme, t / tin);
+            if toast_moving {
                 // A sample must keep both the artwork and title of an unearned secret private.
                 let hidden = pack.is_hidden(tt.id);
                 let masked = tt.sample && hidden && !progress.get(tt.id).unlocked();
@@ -847,6 +850,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let c = skin::toast(cfg.theme, lang, unlock, &tt.name, icon, tt.got, tt.total, tt.s, t / tin);
                 tt.px = (c.bgra(), c.w, c.h);
             }
+            toast_moving |= t >= tin + hold;
             let a = if t < tin {
                 if cfg.theme == Theme::Xbox { 1.0 } else { t / tin }
             } else if t < tin + hold {
@@ -855,7 +859,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 1.0 - (t - tin - hold) / TOAST_OUT
             };
             match rect {
-                Some(r) if a > 0.0 => {
+                Some(r) if t < tin + hold + TOAST_OUT => {
                     let (px, w, h) = (&tt.px.0, tt.px.1, tt.px.2);
                     let (mut x, mut y) = toast_xy(&r, w, h, &cfg);
                     let e = 1.0 - (1.0 - (t / tin).min(1.0)).powi(3);
@@ -872,7 +876,23 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                         }
                         Theme::Xbox => {}
                     }
-                    present(toast_win, TOPMOST, px, w, h, (x, y), (a.clamp(0.0, 1.0) * 255.0) as u8);
+                    let alpha = (a.clamp(0.0, 1.0) * 255.0) as u8;
+                    if toast_moving || tt.last_present != Some((x,y,alpha)) {
+                        present(toast_win, TOPMOST, px, w, h, (x, y), alpha);
+                        tt.last_present = Some((x,y,alpha));
+                    }
+                    // Cue the synthesised notes on the flash, medal pop or sliding card.
+                    let cue = match cfg.theme {
+                        Theme::Own => 0.11,
+                        Theme::Xbox => 0.065,
+                        Theme::PlayStation => 0.09,
+                    };
+                    if !tt.sounded && t >= cue {
+                        tt.sounded = true;
+                        if cfg.sound && cfg.volume > 0 {
+                            unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
+                        }
+                    }
                 }
                 _ => {
                     unsafe { ShowWindow(toast_win, 0) };
@@ -882,7 +902,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         }
 
         // 60 frames a second while something moves (drawing time counted in), otherwise 25
-        let moving = toast.is_some() || (list_open && st.motion.moving());
+        let moving = toast_moving || (list_open && st.motion.moving());
         let frame_time = Duration::from_millis(if moving { 16 } else { 40 });
         std::thread::sleep(frame_time.saturating_sub(frame.elapsed()));
     }

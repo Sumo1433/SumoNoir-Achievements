@@ -695,8 +695,8 @@ impl Canvas {
                     acc[3] / cnt,
                 );
                 if dim {
-                    let l = (0.3 * col.0 + 0.59 * col.1 + 0.11 * col.2) * 0.42;
-                    col = Rgba(l, l, l * 1.05, col.3);
+                    let l = (0.3 * col.0 + 0.59 * col.1 + 0.11 * col.2) * 0.65;
+                    col = Rgba(l*0.93 + col.0*0.09, l*0.97 + col.1*0.09, l*1.10 + col.2*0.09, col.3);
                 }
                 let (px, py) = (x0 + tx as f32 + 0.5, y0 + ty as f32 + 0.5);
                 let k = (0.5 - rrect_sd(px, py, x0, y0, n as f32, n as f32, r)).clamp(0.0, 1.0);
@@ -1054,7 +1054,7 @@ thread_local! {
 impl Canvas {
     pub fn scene(theme: crate::config::Theme, s: f32) -> Self {
         use crate::config::Theme;
-        let (w,h) = ((1440.0*s).round() as usize,(810.0*s).round() as usize);
+        let (w,h) = ((1440.0*s).round().max(1.0) as usize,(810.0*s).round().max(1.0) as usize);
         SCENE.with(|cache| {
             let mut cache = cache.borrow_mut();
             if let Some((key,c)) = &*cache {
@@ -1072,10 +1072,10 @@ impl Canvas {
                     let base = match theme {
                         Theme::Own => {
                             let t = ((x-850.0)/610.0).powi(2);
-                            let k = (1.0-t).max(0.0);
-                            let sky = Rgba::hex(0x6f25cb).mix(Rgba::hex(0xff398e),(y/94.0).min(1.0))
+                            let k = (1.0-t).max(0.0).sqrt();
+                            let sky = Rgba::hex(0x9136ec).mix(Rgba::hex(0xff398e),(y/94.0).min(1.0))
                                 .mix(Rgba::hex(0xff9939),((y-78.0)/62.0).clamp(0.0,1.0));
-                            let water = Rgba::hex(0x291046).mix(Rgba::hex(0x053746),(u*0.7+v*0.5+0.15).clamp(0.0,1.0));
+                            let water = Rgba::hex(0x44105e).mix(Rgba::hex(0x004f63),(u*0.7+v*0.5+0.15).clamp(0.0,1.0));
                             water.mix(sky,k*k*((180.0-y)/58.0).clamp(0.0,1.0))
                         }
                         Theme::Xbox => Rgba::hex(0x222222).mix(Rgba::hex(0x121312), (y/820.0).min(1.0)),
@@ -1105,9 +1105,9 @@ impl Canvas {
         });
         // Art deco stepped roofs, antennas and lit windows.
         for layer in 0..2 {
-            let mut x=450;
+            let mut x=547;
             let mut i=layer*45;
-            while x<1240 {
+            while x<1115 {
                 let w=14+i*13%24;
                 let top=129-(i*29%51) + layer*23;
                 let k=if layer==0 {ink.a(0.54)} else {ink};
@@ -1121,10 +1121,12 @@ impl Canvas {
                 x+=w+2;i+=1;
             }
         }
-        self.rrect(420.0*s,145.0*s,860.0*s,42.0*s,0.0,Paint::Linear(ink,ink.a(0.0),0.0,160.0*s,0.0,187.0*s));
+        
         for (x,y,h,lean) in [(641.0,48.0,114.0,1.0),(712.0,82.0,82.0,-1.0),(1006.0,36.0,127.0,-1.0),(945.0,82.0,80.0,1.0)] {
             self.palm(x*s,y*s,h*s,lean,ink);
         }
+        self.rrect(0.0,101.0*s,1440.0*s,67.0*s,0.0,Paint::Linear(ink.a(0.0),ink.a(0.94),0.0,101.0*s,0.0,149.0*s));
+        self.rrect(0.0,168.0*s,1440.0*s,80.0*s,0.0,Paint::Linear(ink.a(0.94),ink.a(0.0),0.0,168.0*s,0.0,248.0*s));
     }
 
     fn palm(&mut self,x:f32,y:f32,h:f32,lean:f32,ink:Rgba) {
@@ -1180,7 +1182,47 @@ impl Canvas {
         let mask=text::render(label,size,700);
         let y=y+(h-mask.h as f32)*0.5;
         let pink=Rgba::hex(0xff2699);
-        for (dx,dy,color) in [(-5.0,0.0,pink.a(0.18)),(5.0,0.0,pink.a(0.18)),(0.0,-4.0,pink.a(0.23)),(0.0,6.0,pink.a(0.4)),(0.0,3.0,pink),(0.0,0.0,Rgba::hex(0xfff6ef))] {
+        // Two separable box passes keep the glow soft even on small glyphs.
+        let pad=(8.0*s).ceil() as usize;
+        let width=mask.w+2*pad;
+        let height=mask.h+2*pad;
+        let mut glow=vec![0.0;width*height];
+        let mut tmp=glow.clone();
+        for j in 0..mask.h {
+            for i in 0..mask.w {
+                glow[(j+pad)*width+pad+i]=mask.a[j*mask.w+i] as f32/255.0;
+            }
+        }
+        let radius=(pad/2).max(1);
+        let span=(2*radius+1) as f32;
+        for _ in 0..2 {
+            for j in 0..height {
+                let mut sum=0.0;
+                for i in 0..width+radius {
+                    if i<width {sum+=glow[j*width+i];}
+                    if i>2*radius {sum-=glow[j*width+i-2*radius-1];}
+                    if i>=radius {tmp[j*width+i-radius]=sum/span;}
+                }
+            }
+            for i in 0..width {
+                let mut sum=0.0;
+                for j in 0..height+radius {
+                    if j<height {sum+=tmp[j*width+i];}
+                    if j>2*radius {sum-=tmp[(j-2*radius-1)*width+i];}
+                    if j>=radius {glow[(j-radius)*width+i]=sum/span;}
+                }
+            }
+        }
+        for j in 0..height {
+            let left=(x+(height-j) as f32*0.16).round() as i32-pad as i32;
+            let py=y.round() as i32+j as i32-pad as i32;
+            if py<0 || py>=self.h as i32 {continue;}
+            for i in 0..width {
+                let px=left+i as i32;
+                if px>=0 && px<self.w as i32 { self.over(px as usize, py as usize,pink,glow[j*width+i]*1.5); }
+            }
+        }
+        for (dx,dy,color) in [(0.0,2.5,pink),(0.0,0.0,Rgba::hex(0xfff6ef))] {
             for j in 0..mask.h {
                 let left=(x+dx*s+(mask.h-j) as f32*0.16).round() as i32;
                 let py=(y+dy*s).round() as i32+j as i32;
