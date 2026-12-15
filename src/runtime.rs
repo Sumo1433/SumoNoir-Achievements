@@ -316,6 +316,7 @@ impl Icons {
 
 /// A toast on screen: what it shows, when it started, its scale; `px` is the last drawing.
 struct Toast {
+    sample: bool,
     id: u32,
     name: String,
     got: usize,
@@ -645,6 +646,14 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 if pressed(9) || down(input::A) {
                     let w = i18n::settings_words(lang);
                     match item {
+                        settings::Item::TestNotification => {
+                            // Restart a sample, but let an actual unlock finish first.
+                            queue.retain(Option::is_some);
+                            queue.push_front(None);
+                            if toast.as_ref().is_some_and(|t| t.sample) {
+                                toast = None;
+                            }
+                        }
                         settings::Item::Reset if armed.is_some_and(|(i, t)| i == item && t.elapsed() < Duration::from_secs(5)) => {
                             let stamp = now();
                             let copy = dir.join(format!("progress.backup-{stamp}.txt"));
@@ -805,13 +814,14 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let all = pack.all_ids(progress.items.keys().copied());
                 // the sample shows the last achievement unlocked, or the first one
                 let id = next.or_else(|| progress.items.iter().filter(|(_, e)| e.unlocked()).max_by_key(|(_, e)| e.unlocked_at).map(|(id, _)| *id))
+                    .or_else(|| all.iter().copied().find(|&id| !pack.is_hidden(id)))
                     .or_else(|| all.first().copied())
                     .unwrap_or(1);
                 let s = (((r.bottom - r.top) as f32 / 1080.0) * cfg.scale).clamp(0.6, 2.0);
                 let w = i18n::words(lang);
-                let (name, _, _) = ui::label(w, &pack, &progress, id, true);
+                let (name, _, _) = ui::label(w, &pack, &progress, id, next.is_some());
                 let got = progress.unlocked_among(&all);
-                toast = Some(Toast { id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
+                toast = Some(Toast { sample: next.is_none(), id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
                 if cfg.sound && cfg.volume > 0 {
                     unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
                 }
@@ -823,7 +833,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             let hold = cfg.toast_seconds;
             // themes that unfold are drawn again while they come in
             if tt.px.1 == 0 || skin::toast_live(cfg.theme, t / tin) {
-                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, icons.get(&pack, tt.id), tt.got, tt.total, tt.s, t / tin);
+                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, if tt.sample && pack.is_hidden(tt.id) && !progress.get(tt.id).unlocked() { None } else { icons.get(&pack, tt.id) }, tt.got, tt.total, tt.s, t / tin);
                 tt.px = (c.bgra(), c.w, c.h);
             }
             let a = if t < tin {

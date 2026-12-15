@@ -393,12 +393,12 @@ pub fn list<'a>(
         let width = c.w as f32 - x * s * 2.0;
         let mut highlight = selection_surface(width, s, &pal);
         if settled {
-            highlight.sheen(0.0, 0.0, width, 46.0 * s, pal.round * s, phase, 0.035);
+            highlight.sheen(0.0, 0.0, width, SETTING_HEIGHT * s, pal.round * s, phase, 0.035);
         }
         c.patch_over(
             &highlight,
             (x * s) as usize,
-            ((y + sel * 50.0) * s) as usize,
+            ((y + sel * SETTING_STEP) * s) as usize,
         );
     } else if settled && st.filter == crate::ui::Filter::Hundred {
         c.sheen(
@@ -464,12 +464,12 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 return c.clone();
             }
         }
-        let mut highlight = Canvas::new(width.ceil() as usize, (46.0 * s).ceil() as usize);
+        let mut highlight = Canvas::new(width.ceil() as usize, (SETTING_HEIGHT * s).ceil() as usize);
         highlight.rrect(
             0.0,
             0.0,
             width,
-            46.0 * s,
+            SETTING_HEIGHT * s,
             pal.round * s,
             Paint::Linear(pal.pick, pal.pick.a(0.025), 0.0, 0.0, width, 0.0),
         );
@@ -477,7 +477,7 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
             0.0,
             0.0,
             width,
-            46.0 * s,
+            SETTING_HEIGHT * s,
             pal.round * s,
             s,
             Paint::Linear(
@@ -486,7 +486,7 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 0.0,
                 0.0,
                 0.0,
-                46.0 * s,
+                SETTING_HEIGHT * s,
             ),
         );
         highlight.rrect(s, 12.0 * s, 3.0 * s, 22.0 * s, 1.5 * s, pal.accent);
@@ -731,6 +731,10 @@ pub fn footer(
     kx
 }
 
+// Leave the bottom 58 units free for confirmation and key capture messages.
+const SETTING_STEP: f32 = 45.0;
+const SETTING_HEIGHT: f32 = SETTING_STEP - 3.0;
+
 /// One line of the settings page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
@@ -807,8 +811,8 @@ fn settings_draw(
     clock: f32,
     s: f32,
 ) {
-    let rh = 46.0 * s;
-    let gap = 4.0 * s;
+    let rh = SETTING_HEIGHT * s;
+    let gap = (SETTING_STEP - SETTING_HEIGHT) * s;
     let col = w * 0.52;
     let sy = y + sel * (rh + gap);
     // Cached frames defer the moving highlight until after the content surface is drawn.
@@ -908,13 +912,13 @@ fn settings_draw(
                 .map(|k| crate::text::width(k, 13.0 * s, 700) + 14.0 * s)
                 .sum::<f32>()
                 + row.value.matches('+').count() as f32 * 13.0 * s;
-            key_chord(c, pal, vx + vw - tw, ry + 11.0 * s, &row.value, s);
+            key_chord(c, pal, vx + vw - tw, ry + (rh - 24.0 * s) / 2.0, &row.value, s);
         } else if i == 5 || i == 7 {
             let off = crate::i18n::ALL
                 .iter()
                 .any(|l| row.value == crate::i18n::settings_words(*l).off);
             let bx = vx + vw - 44.0 * s;
-            let by = ry + 13.0 * s;
+            let by = ry + (rh - 22.0 * s) / 2.0;
             c.text(
                 &row.value,
                 vx,
