@@ -2,6 +2,7 @@
 //! SumoNoir Achievements: shows the game's achievements, which the game itself reports, as
 //! unlock toasts and a progress list over the game window.
 pub mod builtin;
+pub mod checklist_i18n;
 pub mod config;
 /// The names, descriptions and icons built into the DLL (see build.rs).
 pub mod embedded {

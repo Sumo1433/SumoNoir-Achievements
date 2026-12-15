@@ -188,7 +188,9 @@ mod tests {
         assert!(p.dir.is_none() && !p.label.is_empty());
         assert_eq!(p.ids.len(), 54);
         assert!(p.name(3).is_some() && p.description(3).is_some());
-        assert!(load(None, Lang::Uk).name(3) == builtin(Lang::Uk).name(3));
+        assert_eq!(load(None, Lang::Uk).name(2), Some("Втрачений рай"));
+        assert_eq!(load(None, Lang::Tr).description(2), Some("1. bölümü tamamla."));
+        assert_eq!(load(None, Lang::ZhTw).name(2), Some("失樂園"));
     }
 
     #[test]

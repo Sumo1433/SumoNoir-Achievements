@@ -27,7 +27,6 @@ The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
 - **Design:** a more polished look for the themes, the list and the notifications.
 - **Smoother on weaker PCs:** lighter drawing and animation, so the list stays smooth on modest hardware.
-- **More languages:** achievement names and descriptions in more languages, not only English, Russian, German, French and Chinese.
 - **Playtime:** how long you have played, in the list.
 - **More testing:** on more ports, game builds and saves.
 - **Better statistics:** more checklist lines and counts read from the game, and clearer numbers while the game is still loading.
@@ -167,7 +166,7 @@ This list grows as more ports are checked. If yours is missing and it works, or 
 2. Put it into your port's `mods` folder (see [Where it works](#where-it-works)). Create the folder if it is not there.
 3. Start the game and load a save.
 
-That is all: names, descriptions in five languages and the icons are inside the DLL.
+That is all: names, descriptions in all 12 languages of the menu and the icons are inside the DLL.
 
 After a save loads, the game reports the progress you already have. The mod takes it in quietly, without notifications.
 

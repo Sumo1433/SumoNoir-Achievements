@@ -171,6 +171,9 @@ const CHECKLIST: [(u8, &str, &str, u32, u8, bool, From, u32); 35] = [
 
 /// The checklist's groups, as the game names them.
 pub fn group_name(group: u8, lang: Lang) -> &'static str {
+    if let Some(s) = crate::checklist_i18n::group(group, lang) {
+        return s;
+    }
     let ru = matches!(lang, Lang::Ru);
     match (group, ru) {
         (0, false) => "Story & Tasks",
@@ -204,7 +207,8 @@ pub const QUALIFIERS: [u32; 35] = {
 pub fn checklist(p: &Progress, lang: Lang, live: &HashMap<u32, f32>) -> Vec<Goal> {
     CHECKLIST
         .iter()
-        .map(|&(group, en, ru, need, weight, money, from, qual)| {
+        .enumerate()
+        .map(|(i, &(group, en, ru, need, weight, money, from, qual))| {
             let (id, have, at_least) = match from {
                 From::Chapters => (6, Some(CHAPTERS.iter().filter(|id| p.get(**id).unlocked()).count() as u32), false),
                 _ if live.contains_key(&qual) => {
@@ -219,7 +223,7 @@ pub fn checklist(p: &Progress, lang: Lang, live: &HashMap<u32, f32>) -> Vec<Goal
                     (id, Some(have.min(need)), e.unlocked() && goal < need)
                 }
             };
-            let name = if matches!(lang, Lang::Ru) { ru } else { en }.to_string();
+            let name = crate::checklist_i18n::line(i, lang).unwrap_or(if matches!(lang, Lang::Ru) { ru } else { en }).to_string();
             Goal { id, group, name, have, need, at_least, money, weight }
         })
         .collect()

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Achievements and the 100% tab in all 12 languages of the menu: Ukrainian, Spanish, Italian, Polish, Brazilian Portuguese, Turkish and Traditional Chinese join English, Russian, German, French and Simplified Chinese.
+- Jaxe: the mod finds the game's saves through `JAXE_DATA_DIR` ([#4](https://github.com/Sumo1433/SumoNoir-Achievements/pull/4), thank you @Nitro112!).
+
 ## 3.1.1 (December 2026)
 
 - The list key and the pad work while another mod shows a full-screen overlay, such as ViceHook with Kerosene's crosshair on: the mod no longer takes the overlay for the game window ([#3](https://github.com/Sumo1433/SumoNoir-Achievements/issues/3), found and traced to the cause by @giosci1994, thank you!).
