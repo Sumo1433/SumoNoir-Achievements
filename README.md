@@ -20,6 +20,7 @@ A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `
 | **2.0 and 2.1** | Playing it safe: no game art or text inside the DLL any more. Names come as a separate pack, icons are an optional download, the mod got a look of its own. 2.1 keeps its data next to the game's saves. |
 | **3.0** | The project opens up: three themes with animation, PlayStation controllers, settings in the game, your own keys and buttons, a 100% tab with the game's checklist, and everything in one DLL again: names, descriptions and icons. |
 | **3.1** | The 100% tab reads the game itself: every checklist line has its count, and the share at the top is the loaded game's. Tabs switch smoothly. 3.1.1 gets along with ViceHook and Kerosene. |
+| **3.2** | A new look closer to the consoles, recently unlocked, play time from the game, a test notification, and achievements in all 12 languages. |
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -59,10 +60,6 @@ Each theme has its own notification, list and sound. Switch between them in the 
 <summary>Own · list and animation</summary>
 
 ![Own theme: the achievement list and the unlock notification](docs/own-showcase.en.png)
-
-**Animation**
-
-![Own theme: opening the list, changing tabs, settings and the notification](docs/own-motion.en.png)
 
 </details>
 
