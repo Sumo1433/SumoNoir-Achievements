@@ -136,7 +136,8 @@ pub fn list<'a>(
     )
     .hash(&mut hasher);
     let key = hasher.finish();
-    let settled = st.motion.clock >= 0.55 && st.motion.clock - st.motion.changed_at >= 0.5;
+    let settled = !st.motion.moving();
+    LIST_PENDING.set(!settled);
     let stable = ListState {
         filter: st.filter,
         page: st.page,
@@ -168,31 +169,7 @@ pub fn list<'a>(
         *cache = Some((key, c.clone()));
         c
     });
-    let phase = st.motion.clock / 8.0;
-    if settled {
-        match theme {
-            Theme::Own => c.sheen(42.0 * s, 118.0 * s, 1050.0 * s, 2.0 * s, s, phase, 0.28),
-            Theme::Xbox => c.sheen(
-                26.0 * s,
-                86.0 * s,
-                1088.0 * s,
-                4.0 * s,
-                2.0 * s,
-                phase,
-                0.22,
-            ),
-            Theme::PlayStation => c.sheen(
-                770.0 * s,
-                80.0 * s,
-                300.0 * s,
-                6.0 * s,
-                3.0 * s,
-                phase,
-                0.22,
-            ),
-        }
-    }
-    let (x, y, w, h, r, step, cols, pal) = match theme {
+    let (x, y, w, h, _r, step, cols, pal) = match theme {
         Theme::Own => (
             42.0,
             174.0,
@@ -283,7 +260,7 @@ pub fn list<'a>(
                 times,
             );
         }
-        if st.motion.clock < 0.55 {
+        if st.motion.clock < 0.48 {
             let all = pack.all_ids(p.items.keys().copied());
             let got = p.unlocked_among(&all);
             let frac = if theme == Theme::Xbox {
@@ -378,7 +355,7 @@ pub fn list<'a>(
                 }
             }
         }
-        if st.motion.clock > 0.55
+        if st.motion.clock > 0.48
             && (st.motion.from_filter.is_some_and(|prev| prev != st.filter)
                 || st.motion.from_page != st.page)
         {
@@ -391,51 +368,20 @@ pub fn list<'a>(
         let sel =
             st.motion.from_sel as f32 + (st.settings.sel as f32 - st.motion.from_sel as f32) * age;
         let width = c.w as f32 - x * s * 2.0;
-        let mut highlight = selection_surface(width, s, &pal);
-        if settled {
-            highlight.sheen(0.0, 0.0, width, SETTING_HEIGHT * s, pal.round * s, phase, 0.035);
-        }
+        let highlight = selection_surface(width, s, &pal);
         c.patch_over(
             &highlight,
             (x * s) as usize,
             ((y + sel * SETTING_STEP) * s) as usize,
         );
-    } else if settled && st.filter == crate::ui::Filter::Hundred {
-        c.sheen(
-            x * s,
-            (y + 96.0) * s,
-            (c.w as f32 / s - x * 2.0) * s,
-            8.0 * s,
-            4.0 * s,
-            phase,
-            0.18,
-        );
-    } else if settled {
-        let ids = crate::ui::visible(p, pack, st.filter);
-        if let Some(slot) = ids
-            .iter()
-            .skip(st.page * per_page(theme))
-            .take(per_page(theme))
-            .position(|id| p.get(*id).unlocked())
-        {
-            c.sheen(
-                (x + (slot % cols) as f32 * (w + if theme == Theme::Xbox { 8.0 } else { 10.0 }))
-                    * s,
-                (y + (slot / cols) as f32 * step) * s,
-                w * s,
-                h * s,
-                r * s,
-                phase,
-                0.035,
-            );
-        }
     }
     c.finish_patches();
     c
 }
 
 thread_local! {
-    // One live window, one immutable resting surface. The slow reflection is a tiny overlay.
+    // Flush one final settled frame even if a slow PC skips the end of a transition.
+    static LIST_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LIST_CACHE: std::cell::RefCell<Option<(u64,Canvas)>> = const { std::cell::RefCell::new(None) };
     static PREVIOUS: std::cell::RefCell<Option<Canvas>> = const {std::cell::RefCell::new(None)};
     static DRAWN: std::cell::RefCell<Option<Drawn>> = const { std::cell::RefCell::new(None) };
@@ -1032,9 +978,8 @@ pub fn toast_in(theme: Theme) -> f32 {
 
 /// Whether the list should be drawn again next frame: while it opens and right after a change.
 /// Themes with motion that keeps going can say yes for longer.
-pub fn list_animating(_theme: Theme, _st: &ListState) -> bool {
-    // An eight-second reflection stays subtle, but requires the runtime's frame clock.
-    true
+pub fn list_animating(_theme: Theme, st: &ListState) -> bool {
+    st.motion.moving() || LIST_PENDING.get()
 }
 
 /// Whether the toast should be drawn again next frame; `open` is the time since it started
@@ -1085,7 +1030,7 @@ pub fn fill_motion(st: &ListState) -> f32 {
 
 pub fn finish_list(c: Canvas, st: &ListState) -> Canvas {
     let t = ease(st.motion.clock / 0.3);
-    c.reveal(t, 0.0, (1.0 - t) * 10.0, 0.975 + 0.025 * t)
+    c.reveal(t, 0.0, ((1.0 - t) * 14.0).round(), 1.0)
 }
 
 /// A single moving tab indicator, with label metrics stable across selection changes.

@@ -317,9 +317,9 @@ pub struct Motion {
 }
 
 impl Motion {
-    /// Whether the list is still opening or changing (every theme's moves end within 0.6 s).
+    /// Whether the list is still opening or changing (every theme's moves end within 0.48 s).
     pub fn moving(&self) -> bool {
-        self.clock < 0.6 || self.clock - self.changed_at < 0.6
+        self.clock < 0.48 || self.clock - self.changed_at < 0.39
     }
 }
 
