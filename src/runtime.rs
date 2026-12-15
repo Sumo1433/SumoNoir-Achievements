@@ -791,7 +791,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 }
                 let chh = (r.bottom - r.top) as f32;
                 let fit = (chh / 810.0).min((r.right - r.left) as f32 / 1440.0);
-                let s = (fit * cfg.scale.min(1.0)).min(2.0);
+                // the list takes about 60% of the screen, the game stays visible around it
+                let s = (fit * 0.6 * cfg.scale.min(1.0)).min(2.0);
                 st.settings = settings::view(&cfg, lang, sel, &note, st.device == Device::PlayStation);
                 // icons first: the drawing borrows them
                 for id in pack.all_ids(progress.items.keys().copied()) {
