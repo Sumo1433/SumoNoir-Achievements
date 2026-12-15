@@ -135,6 +135,31 @@ fn rrect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
     }
 }
 
+/// Quantize premultiplied floats four channels at a time. SSE2 is part of
+/// x86-64, including low-end machines. Other targets use the scalar path.
+#[inline]
+fn pack_line(dst: &mut [u32], src: &[[f32; 4]], alpha: f32) {
+    for (d, p) in dst.iter_mut().zip(src) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::*;
+            // SAFETY: p contains exactly four contiguous f32s. No alignment required.
+            unsafe {
+                let v = _mm_mul_ps(_mm_loadu_ps(p.as_ptr()), _mm_set1_ps(alpha));
+                let v = _mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(255.0)), _mm_set1_ps(0.5));
+                let channels = _mm_cvttps_epi32(_mm_shuffle_ps::<0xc6>(v, v));
+                let words = _mm_packs_epi32(channels, channels);
+                *d = _mm_cvtsi128_si32(_mm_packus_epi16(words, words)) as u32;
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
+            *d = q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2]);
+        }
+    }
+}
+
 impl Canvas {
     /// Remember the panel behind its content, sharing the buffer until drawing resumes.
     pub fn mark_underlay(&mut self) {
@@ -767,19 +792,13 @@ impl Canvas {
                     cursor += 1;
                 }
             };
-            let pack = |p: [f32; 4]| {
-                let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
-                q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
-            };
             if patched {
                 sample(y, &mut mixed);
             } else {
                 mixed.copy_from_slice(src);
             }
             let Some(rows) = &self.rows else {
-                for (v, p) in dst.iter_mut().zip(&mixed) {
-                    *v = pack(*p);
-                }
+                pack_line(dst, &mixed, alpha);
                 continue;
             };
             let bg = self.underlay.as_ref().unwrap_or(&self.px);
@@ -798,7 +817,16 @@ impl Canvas {
                     let sy = y as f32 - ((1.0 - t) * 12.0).round();
                     let mut rest = left;
                     if sy >= top - 1.0 && sy < top + rows.h + 1.0 {
-                        sample(sy as usize, &mut line);
+                        if t == 1.0 {
+                            if right < end {
+                                mixed[right..end]
+                                    .copy_from_slice(&back[start + right..start + end]);
+                            }
+                            continue;
+                        }
+                        if col == 0 || rows.times[row as usize * rows.cols + col - 1] != t {
+                            sample(sy as usize, &mut line);
+                        }
                         for i in left..right {
                             let p = std::array::from_fn(|k| {
                                 line[i][k] * t + back[start + i][k] * (1.0 - t)
@@ -812,9 +840,7 @@ impl Canvas {
                     }
                 }
             }
-            for (v, p) in dst.iter_mut().zip(&mixed) {
-                *v = pack(*p);
-            }
+            pack_line(dst, &mixed, alpha);
         }
         out
     }
@@ -842,20 +868,12 @@ impl Canvas {
                 q(r[i][3]) << 24 | q(r[i][0]) << 16 | q(r[i][1]) << 8 | q(r[i][2])
             });
         }
-        let mut patches = self.patches.iter().peekable();
-        self.px
-            .iter()
-            .enumerate()
-            .map(|(i, base)| {
-                let p = if patches.peek().is_some_and(|p| p.0 == i) {
-                    &patches.next().unwrap().1
-                } else {
-                    base
-                };
-                let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-                q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2])
-            })
-            .collect()
+        let mut out = vec![0; self.px.len()];
+        pack_line(&mut out, &self.px, 1.0);
+        for &(i, pixel) in &self.patches {
+            pack_line(&mut out[i..i + 1], std::slice::from_ref(&pixel), 1.0);
+        }
+        out
     }
 
     /// Straight RGBA bytes, for saving a preview.

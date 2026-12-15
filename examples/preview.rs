@@ -28,7 +28,9 @@ fn main() {
     std::fs::create_dir_all(&out).unwrap();
     let docs = args.iter().any(|a| a == "--docs");
     let pack = if docs {
-        achievements::pack::builtin(lang)
+        let mut demo = achievements::pack::builtin(lang);
+        demo.label = "SumoNoir".into();
+        demo
     } else {
         achievements::pack::load(pack_dir.as_deref(), lang)
     };
@@ -44,6 +46,7 @@ fn main() {
     // optional fourth argument: a folder of icons named <id>.png, as get-icons.bat makes them
     let own = args
         .get(3)
+        .filter(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or_else(|| out.join("no-own-icons"));
     for id in pack

@@ -136,54 +136,70 @@ pub fn toast(
 ) -> Canvas {
     let pad = 18.0 * s;
     let (bw, bh) = (540.0 * s, 96.0 * s);
-    let mut c = Canvas::new(
-        (bw + pad * 2.0).ceil() as usize,
-        (bh + pad * 2.0).ceil() as usize,
-    );
+    // Only the decorative surface depends solely on scale. Keep the art and
+    // progress out of this cache so a subsequent unlock cannot inherit them.
+    thread_local! {
+        static FRAME: std::cell::RefCell<Option<(f32,Canvas)>>=const {std::cell::RefCell::new(None)};
+    }
     let (x, y) = (pad, pad);
-    c.shadow(x, y + 4.0 * s, bw, bh, 24.0 * s, 14.0 * s, SHADOW);
-    c.rrect(
-        x,
-        y,
-        bw,
-        bh,
-        24.0 * s,
-        Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
-    );
-    c.rrect_line(
-        x,
-        y,
-        bw,
-        bh,
-        24.0 * s,
-        1.4 * s,
-        Paint::Linear(GOLD.a(0.7), VIOLET.a(0.28), x, y, x + bw, y),
-    );
-    c.rrect(
-        x + 48.0 * s,
-        y,
-        bw - 96.0 * s,
-        s,
-        0.5 * s,
-        Paint::Linear(WHITE.a(0.4), WHITE.a(0.0), x, y, x + bw, y),
-    );
-    // icon in a gold ring
     let (icx, icy, ir) = (x + bh / 2.0, y + bh / 2.0, bh / 2.0 - 12.0 * s);
-    c.shadow(
-        icx - ir,
-        icy - ir,
-        ir * 2.0,
-        ir * 2.0,
-        ir,
-        22.0 * s,
-        GOLD.a(0.28),
-    );
-    c.circle(
-        icx,
-        icy,
-        ir + 3.0 * s,
-        gold(icx - ir, icy - ir, icx + ir, icy + ir),
-    );
+    let mut c = FRAME.with(|slot| {
+        let mut frame = slot.borrow_mut();
+        if let Some((scale, base)) = &*frame {
+            if *scale == s {
+                return base.clone();
+            }
+        }
+        let mut c = Canvas::new(
+            (bw + pad * 2.0).ceil() as usize,
+            (bh + pad * 2.0).ceil() as usize,
+        );
+        c.shadow(x, y + 4.0 * s, bw, bh, 24.0 * s, 14.0 * s, SHADOW);
+        c.rrect(
+            x,
+            y,
+            bw,
+            bh,
+            24.0 * s,
+            Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
+        );
+        c.rrect_line(
+            x,
+            y,
+            bw,
+            bh,
+            24.0 * s,
+            1.4 * s,
+            Paint::Linear(GOLD.a(0.7), VIOLET.a(0.28), x, y, x + bw, y),
+        );
+        c.rrect(
+            x + 48.0 * s,
+            y,
+            bw - 96.0 * s,
+            s,
+            0.5 * s,
+            Paint::Linear(WHITE.a(0.4), WHITE.a(0.0), x, y, x + bw, y),
+        );
+        // icon in a gold ring
+        c.shadow(
+            icx - ir,
+            icy - ir,
+            ir * 2.0,
+            ir * 2.0,
+            ir,
+            22.0 * s,
+            GOLD.a(0.28),
+        );
+        c.circle(
+            icx,
+            icy,
+            ir + 3.0 * s,
+            gold(icx - ir, icy - ir, icx + ir, icy + ir),
+        );
+
+        *frame = Some((s, c.clone()));
+        c
+    });
     match icon {
         Some(img) => {
             c.circle(icx, icy, ir, PANEL_BOTTOM);
@@ -512,7 +528,7 @@ pub fn list<'a>(
         WHITE,
         Align::Left,
     );
-    let sub = if pack.dir.is_none() && pack.label.is_empty() {
+    let sub = if pack.names.is_empty() && pack.dir.is_none() && pack.label.is_empty() {
         format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), w.no_pack)
     } else if pack.label.is_empty() {
         i18n::fill(w.n_of_m, got, total)
@@ -820,6 +836,54 @@ mod tests {
         );
         assert!(visible(&p, &pack(), Filter::Settings).is_empty());
         assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
+    }
+
+    #[test]
+    fn motion_stops_after_a_last_frame_even_if_time_skips() {
+        let lang = Lang::En;
+        let p = Progress::new();
+        let pack = pack();
+        for theme in crate::config::Theme::ALL {
+            let mut st = ListState {
+                filter: Filter::All,
+                page: 0,
+                reveal_hidden: false,
+                key: "F11".into(),
+                device: Device::Keys,
+                settings: Default::default(),
+                hundred: Default::default(),
+                motion: Default::default(),
+            };
+            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &|_| None, st, 1.0);
+            assert!(skin::list_animating(theme, &st));
+            let frame = draw(&st);
+            assert_eq!((frame.w, frame.h), (1140, 890));
+            st.motion.clock = 2.0;
+            assert!(skin::list_animating(theme, &st));
+            draw(&st);
+            assert!(!skin::list_animating(theme, &st));
+            st.motion.changed_at = 1.98;
+            assert!(skin::list_animating(theme, &st));
+            let toast = |open, hidden| {
+                skin::toast(
+                    theme,
+                    lang,
+                    skin::Unlock { id: 1, hidden },
+                    "Name",
+                    None,
+                    1,
+                    54,
+                    1.0,
+                    open,
+                )
+            };
+            toast(0.1, false);
+            assert!(skin::toast_live(theme, 5.0));
+            let held = toast(5.0, false).bgra();
+            assert!(!skin::toast_live(theme, 5.0));
+            assert_eq!(held, toast(8.0, false).bgra());
+            assert_ne!(held, toast(8.0, true).bgra());
+        }
     }
 
     #[test]

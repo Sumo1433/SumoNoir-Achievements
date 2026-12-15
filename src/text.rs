@@ -31,7 +31,7 @@ mod imp {
                 let face = wide("Arial");
                 // ANTIALIASED_QUALITY: grey coverage that keeps its shape on any background
                 let font = CreateFontW(
-                    -(px.round() as i32),
+                    -((px * 2.0).round() as i32),
                     0,
                     0,
                     0,
@@ -76,14 +76,16 @@ mod imp {
 
     pub fn width(s: &str, px: f32, weight: u16) -> f32 {
         let w: Vec<u16> = s.encode_utf16().collect();
-        Dc::new(px, weight).size(&w).0 as f32
+        Dc::new(px, weight).size(&w).0 as f32 * 0.5
     }
 
     pub fn render(s: &str, px: f32, weight: u16) -> Mask {
         let t: Vec<u16> = s.encode_utf16().collect();
         let d = Dc::new(px, weight);
         let (w, h) = d.size(&t);
-        let (w, h) = (w.max(1) + 2, h.max(1));
+        // At small sizes GDI can return binary glyphs even with antialiasing.
+        // Draw once at twice the resolution, then cache the reduced coverage.
+        let (w, h) = ((w.max(1) + 5) & !1, (h.max(1) + 1) & !1);
         unsafe {
             let bi = BITMAPINFOHEADER {
                 size: 40,
@@ -112,7 +114,7 @@ mod imp {
             SetBkMode(d.dc, 1);
             SetTextColor(d.dc, 0x00ff_ffff);
             let mut r = RECT {
-                left: 1,
+                left: 2,
                 top: 0,
                 right: w,
                 bottom: h,
@@ -126,12 +128,22 @@ mod imp {
             );
             GdiFlush();
             let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize);
-            let a = px.iter().map(|p| ((p >> 8) & 255) as u8).collect();
+            let stride = w as usize;
+            let mut a = Vec::with_capacity(px.len() / 4);
+            for pair in px.chunks_exact(stride * 2) {
+                let green = |i: usize| (pair[i] >> 8) & 255;
+                for x in (0..stride).step_by(2) {
+                    a.push(
+                        ((green(x) + green(x + 1) + green(x + stride) + green(x + stride + 1) + 2)
+                            / 4) as u8,
+                    );
+                }
+            }
             SelectObject(d.dc, old);
             DeleteObject(bmp);
             Mask {
-                w: w as usize,
-                h: h as usize,
+                w: w as usize / 2,
+                h: h as usize / 2,
                 a,
             }
         }
