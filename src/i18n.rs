@@ -144,6 +144,7 @@ pub struct Words {
     /// "{n} of {m}"
     pub n_of_m: &'static str,
     pub all: &'static str,
+    pub recent: &'static str,
     pub unlocked: &'static str,
     pub locked: &'static str,
     pub hidden_name: &'static str,
@@ -212,6 +213,7 @@ static EN: Words = Words {
     unlocked_toast: "Achievement unlocked",
     n_of_m: "{n} of {m}",
     all: "All",
+    recent: "Recently unlocked",
     unlocked: "Unlocked",
     locked: "Locked",
     hidden_name: "Hidden achievement",
@@ -231,6 +233,7 @@ static RU: Words = Words {
     unlocked_toast: "Достижение получено",
     n_of_m: "{n} из {m}",
     all: "Все",
+    recent: "Последние полученные",
     unlocked: "Получено",
     locked: "Не получено",
     hidden_name: "Скрытое достижение",
@@ -250,6 +253,7 @@ static UK: Words = Words {
     unlocked_toast: "Досягнення отримано",
     n_of_m: "{n} з {m}",
     all: "Усі",
+    recent: "Нещодавно отримані",
     unlocked: "Отримано",
     locked: "Не отримано",
     hidden_name: "Приховане досягнення",
@@ -269,6 +273,7 @@ static DE: Words = Words {
     unlocked_toast: "Erfolg freigeschaltet",
     n_of_m: "{n} von {m}",
     all: "Alle",
+    recent: "Zuletzt freigeschaltet",
     unlocked: "Freigeschaltet",
     locked: "Gesperrt",
     hidden_name: "Geheimer Erfolg",
@@ -288,6 +293,7 @@ static FR: Words = Words {
     unlocked_toast: "Succès débloqué",
     n_of_m: "{n} sur {m}",
     all: "Tous",
+    recent: "Débloqués récemment",
     unlocked: "Débloqués",
     locked: "Verrouillés",
     hidden_name: "Succès secret",
@@ -307,6 +313,7 @@ static ES: Words = Words {
     unlocked_toast: "Logro desbloqueado",
     n_of_m: "{n} de {m}",
     all: "Todos",
+    recent: "Desbloqueados recientemente",
     unlocked: "Desbloqueados",
     locked: "Bloqueados",
     hidden_name: "Logro secreto",
@@ -326,6 +333,7 @@ static IT: Words = Words {
     unlocked_toast: "Obiettivo sbloccato",
     n_of_m: "{n} su {m}",
     all: "Tutti",
+    recent: "Sbloccati di recente",
     unlocked: "Sbloccati",
     locked: "Bloccati",
     hidden_name: "Obiettivo segreto",
@@ -345,6 +353,7 @@ static PL: Words = Words {
     unlocked_toast: "Odblokowano osiągnięcie",
     n_of_m: "{n} z {m}",
     all: "Wszystkie",
+    recent: "Ostatnio odblokowane",
     unlocked: "Odblokowane",
     locked: "Zablokowane",
     hidden_name: "Ukryte osiągnięcie",
@@ -364,6 +373,7 @@ static PT: Words = Words {
     unlocked_toast: "Conquista desbloqueada",
     n_of_m: "{n} de {m}",
     all: "Todas",
+    recent: "Desbloqueadas recentemente",
     unlocked: "Desbloqueadas",
     locked: "Bloqueadas",
     hidden_name: "Conquista secreta",
@@ -383,6 +393,7 @@ static TR: Words = Words {
     unlocked_toast: "Başarım açıldı",
     n_of_m: "{n} / {m}",
     all: "Tümü",
+    recent: "Son açılanlar",
     unlocked: "Açılanlar",
     locked: "Kilitli",
     hidden_name: "Gizli başarım",
@@ -402,6 +413,7 @@ static ZH_CN: Words = Words {
     unlocked_toast: "成就已解锁",
     n_of_m: "{n} / {m}",
     all: "全部",
+    recent: "最近解锁",
     unlocked: "已解锁",
     locked: "未解锁",
     hidden_name: "隐藏成就",
@@ -421,6 +433,7 @@ static ZH_TW: Words = Words {
     unlocked_toast: "成就已解鎖",
     n_of_m: "{n} / {m}",
     all: "全部",
+    recent: "最近解鎖",
     unlocked: "已解鎖",
     locked: "未解鎖",
     hidden_name: "隱藏成就",
@@ -1023,6 +1036,7 @@ mod tests {
     fn every_language_fills_its_patterns() {
         for l in ALL {
             let w = words(l);
+            assert!(!w.recent.is_empty());
             assert!(fill(w.n_of_m, 3, 54).contains("54"));
             assert!(fill(w.page, 1, 4).contains('4'));
             assert!(fill(w.numbered, 12, 0).contains("12"));

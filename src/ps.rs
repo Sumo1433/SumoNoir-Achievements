@@ -83,6 +83,10 @@ fn cup(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba, lit: bool, bg: Rgba)
     );
 }
 
+pub(crate) fn recent_cup(c: &mut Canvas, id: u32, x: f32, y: f32, s: f32) {
+    cup(c, x, y, 11.0 * s, tier_colour(tier(id)), true, BG_TOP);
+}
+
 /// The unlock toast: a small dark card with the icon, the tier's cup, "unlocked" and the name.
 pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32) -> Canvas {
     let bw = (crate::text::width(name, 21.0 * s, 500) + 165.0 * s).clamp(426.0 * s, 670.0 * s);
@@ -269,24 +273,31 @@ pub fn list<'a>(
         st,
         s,
     );
+    let recent = skin::has_recent(st.filter, got);
+    let (top, step, height) = if recent {
+        (274, 94, 89.0)
+    } else {
+        (179, 113, 108.0)
+    };
     for (slot, &id) in ids.iter().enumerate() {
         let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
         let e = p.get(id);
         let done = e.unlocked();
         let selected = slot == st.cursor;
-        let y = (179 + 113 * slot) as f32 * s;
+        let y = (top + step * slot) as f32 * s;
+        let mid = y + height * 0.5 * s;
         let icon = if secret { None } else { icons(id) };
         let metal = tier_colour(tier(id));
         if slot > 0 && !selected && st.cursor + 1 != slot {
             c.rrect(76.0 * s, y - 3.0 * s, 840.0 * s, s, 0.0, WHITE.a(0.075));
         }
         if selected {
-            c.rrect(60.0 * s, y, 876.0 * s, 108.0 * s, 12.0 * s, WHITE.a(0.105));
+            c.rrect(60.0 * s, y, 876.0 * s, height * s, 12.0 * s, WHITE.a(0.105));
             c.rrect_line(
                 60.0 * s,
                 y,
                 876.0 * s,
-                108.0 * s,
+                height * s,
                 12.0 * s,
                 2.5 * s,
                 Paint::Linear(WHITE, GREY, 60.0 * s, y, 935.0 * s, y),
@@ -367,32 +378,24 @@ pub fn list<'a>(
             );
         }
         if let Some(img) = icon {
-            c.image(img, 76.0 * s, y + 14.0 * s, 80.0 * s, 5.0 * s, !done);
+            let size = if recent { 70.0 * s } else { 80.0 * s };
+            c.image(
+                img,
+                116.0 * s - size * 0.5,
+                mid - size * 0.5,
+                size,
+                5.0 * s,
+                !done,
+            );
         } else if secret {
-            skin::lock(
-                &mut c,
-                116.0 * s,
-                y + 54.0 * s,
-                42.0 * s,
-                GREY,
-                BG_TOP,
-                false,
-            );
+            skin::lock(&mut c, 116.0 * s, mid, 42.0 * s, GREY, BG_TOP, false);
         } else {
-            cup(
-                &mut c,
-                116.0 * s,
-                y + 54.0 * s,
-                33.0 * s,
-                metal,
-                done,
-                BG_TOP,
-            );
+            cup(&mut c, 116.0 * s, mid, 33.0 * s, metal, done, BG_TOP);
         }
         c.caption(
             &name,
             182.0 * s,
-            y + 15.0 * s,
+            mid - 39.0 * s,
             643.0 * s,
             37.0 * s,
             24.0 * s,
@@ -403,7 +406,7 @@ pub fn list<'a>(
         c.text(
             &skin::status(lang, p, id, secret),
             182.0 * s,
-            y + 53.0 * s,
+            mid - s,
             520.0 * s,
             30.0 * s,
             17.0 * s,
@@ -412,25 +415,17 @@ pub fn list<'a>(
             Align::Left,
         );
         if !done && !secret && e.pct > 0 {
-            c.rrect(182.0 * s, y + 88.0 * s, 480.0 * s, 3.0 * s, 1.5 * s, CHIP);
+            c.rrect(182.0 * s, mid + 34.0 * s, 480.0 * s, 3.0 * s, 1.5 * s, CHIP);
             c.rrect(
                 182.0 * s,
-                y + 88.0 * s,
+                mid + 34.0 * s,
                 4.8 * e.pct as f32 * s,
                 3.0 * s,
                 1.5 * s,
                 WHITE,
             );
         }
-        cup(
-            &mut c,
-            880.0 * s,
-            y + 54.0 * s,
-            25.0 * s,
-            metal,
-            done,
-            BG_TOP,
-        );
+        cup(&mut c, 880.0 * s, mid, 25.0 * s, metal, done, BG_TOP);
     }
     c
 }
