@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release --example preview -- <out folder> [pack folder] [language]`
 //! On Windows the text is drawn as in the game; elsewhere a system font (Noto Sans or DejaVu
-//! Sans) stands in for Segoe UI.
+//! Sans) stands in for Arial.
 
 fn main() {
     use achievements::config::{Config, Theme};

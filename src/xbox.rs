@@ -10,7 +10,7 @@ use crate::skin::{self, Palette};
 use crate::ui::{label, visible, Filter, ListState};
 
 const GREEN: Rgba = Rgba::hex(0x107c10);
-const GREEN_LIGHT: Rgba = Rgba::hex(0x45b649);
+const GREEN_LIGHT: Rgba = Rgba::hex(0x70d65b);
 const PANEL: Rgba = Rgba::hex(0x1b1b1c);
 const TOAST: Rgba = Rgba::hex(0x252526);
 const CARD: Rgba = Rgba::hex(0x2c2c2e);
@@ -18,7 +18,7 @@ const CHIP: Rgba = Rgba::hex(0x3c3c3f);
 const WHITE: Rgba = Rgba::hex(0xffffff);
 const NAME: Rgba = Rgba::hex(0xe4e4e8);
 const GREY: Rgba = Rgba::hex(0xa9a9b0);
-const DIM: Rgba = Rgba::hex(0x6e6e75);
+const DIM: Rgba = Rgba::hex(0xa6a7aa);
 
 const PAL: Palette = Palette {
     chip: CHIP,
@@ -81,61 +81,68 @@ fn ease_back(t: f32) -> f32 {
     1.0 + 2.7 * t * t * t + 1.7 * t * t
 }
 
-/// The unlock toast: the circle pops in (`open` up to 0.3), then the pill unfolds to the right
-/// (`open` goes past 1 while the toast stays up)
-/// with "unlocked" over "N G · name".
+/// A round badge appears at the final centre, then rides the expanding left edge.
+pub(crate) fn medal_x(width: f32, s: f32, open: f32) -> f32 {
+    let unfold = ease_out((open - 0.18) / 0.82);
+    width * 0.5 - (width * 0.5 - 48.0 * s) * unfold
+}
+
 pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open: f32) -> Canvas {
-    let d = 84.0 * s;
     let line = match score(id) {
         0 => name.to_string(),
-        g => format!("{g} G  \u{00b7}  {name}"),
+        g => format!("{g} G  ·  {name}"),
     };
-    let text_w = crate::text::width(&line, 19.0 * s, 700).max(crate::text::width(
+    let width = (crate::text::width(&line, 19.0 * s, 700).max(crate::text::width(
         w.unlocked_toast,
-        15.0 * s,
-        600,
-    ));
-    let bw = (d + 14.0 * s + text_w + d * 0.45).clamp(420.0 * s, 720.0 * s);
-    let mut c = Canvas::new(bw.ceil() as usize, d.ceil() as usize);
-    let pop = ease_back(open / 0.3);
-    let unfold = ease_out((open - 0.3) / 0.7);
-    let pw = d + (bw - d) * unfold;
-
-    if unfold > 0.0 {
+        16.0 * s,
+        400,
+    )) + 134.0 * s)
+        .clamp(400.0 * s, 700.0 * s)
+        .ceil();
+    let mut c = Canvas::new(width as usize, (96.0 * s).ceil() as usize);
+    let cx = medal_x(width, s, open);
+    let cy = 48.0 * s;
+    let r = 33.0 * s * ease_back(open / 0.24);
+    if r <= 0.0 {
+        return c;
+    }
+    let accent = if score(id) >= 40 {
+        Rgba::hex(0x007568)
+    } else {
+        GREEN
+    };
+    if open > 0.18 {
+        let x = cx - 40.0 * s;
+        let bw = width - 2.0 * x;
+        let h = 80.0 * s;
+        let y = 8.0 * s;
         c.rrect(
-            0.0,
-            0.0,
-            pw,
-            d,
-            d / 2.0,
-            Paint::Linear(Rgba::hex(0x333b34), TOAST, 0.0, 0.0, pw, d),
+            x,
+            y,
+            bw,
+            h,
+            h / 2.0,
+            Paint::Linear(Rgba::hex(0x303332), TOAST, x, y, x, y + h),
         );
-        c.rrect_line(
-            0.0,
-            0.0,
-            pw,
-            d,
-            d / 2.0,
-            1.0 * s,
-            Paint::Linear(WHITE.a(0.17), WHITE.a(0.025), 0.0, 0.0, 0.0, d),
-        );
-        let tx = d + 12.0 * s;
-        let tw = bw - tx - d * 0.4;
+        c.rrect_line(x, y, bw, h, h / 2.0, s, WHITE.a(0.13));
+        let tx = cx + 49.0 * s;
+        let tw = width - 128.0 * s;
+        c.opacity(ease_out((open - 0.32) / 0.58));
         c.text(
             w.unlocked_toast,
             tx,
-            14.0 * s,
+            19.0 * s,
             tw,
             26.0 * s,
-            15.0 * s,
-            600,
-            GREY,
+            16.0 * s,
+            400,
+            Rgba::hex(0xd7ddd9),
             Align::Left,
         );
         c.text(
             &line,
             tx,
-            40.0 * s,
+            44.0 * s,
             tw,
             30.0 * s,
             19.0 * s,
@@ -143,27 +150,21 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
             WHITE,
             Align::Left,
         );
-        c.sheen(
-            0.0,
-            0.0,
-            pw,
-            d,
-            d / 2.0,
-            (open * 0.5 - 0.4).max(0.0) / 3.5,
-            0.12,
-        );
-        c.clip_rrect(0.0, 0.0, pw, d, d / 2.0);
-    }
-    let r = (d / 2.0 - 6.0 * s) * pop;
-    if r > 0.5 {
-        let cx = d / 2.0;
-        match icon {
-            Some(img) => {
-                c.circle(cx, cx, r + 3.0 * s, GREEN);
-                c.image(img, cx - r, cx - r, r * 2.0, r, false);
-            }
-            None => medal(&mut c, cx, cx, r),
+        c.opacity(1.0);
+        if open < 1.0 {
+            c.clip_rrect(x, y, bw, h, h / 2.0);
         }
+    }
+    c.circle(cx, cy, r + 2.0 * s, accent);
+    if score(id) >= 40 {
+        skin::diamond(&mut c, cx, cy, r * 0.65, WHITE);
+    } else {
+        skin::trophy(&mut c, cx, cy, r * 0.84, WHITE, accent);
+    }
+    if let Some(img) = icon.filter(|_| open > 0.46) {
+        c.opacity(ease_out((open - 0.46) / 0.4));
+        c.image(img, cx - r, cy - r, r * 2.0, r, false);
+        c.opacity(1.0);
     }
     c
 }
@@ -183,7 +184,7 @@ pub fn list<'a>(
     let (cw, ch, gap) = (540.0 * s, 74.0 * s, 8.0 * s);
     let head = 104.0 * s;
     let tabs = 54.0 * s;
-    let foot = 52.0 * s;
+    let foot = 58.0 * s;
     let bw = pad * 2.0 + cw * 2.0 + gap;
     let body = (ch + gap) * PER_COLUMN as f32 - gap;
     let bh = head + tabs + body + foot + pad;
@@ -195,11 +196,11 @@ pub fn list<'a>(
         bh,
         8.0 * s,
         Paint::Linear(
-            Rgba::hex(0x242928).a(0.98),
+            Rgba::hex(0x202222).a(0.98),
             PANEL.a(0.98),
             0.0,
             0.0,
-            bw * 0.4,
+            0.0,
             bh,
         ),
     );
@@ -262,7 +263,10 @@ pub fn list<'a>(
             Align::Right,
         );
     }
-    let pct = (got * 100).checked_div(total).unwrap_or(0);
+    let pct = (got_g * 100).checked_div(max_g).map_or_else(
+        || (got * 100).checked_div(total).unwrap_or(0),
+        |p| p as usize,
+    );
     c.text(
         &format!("{pct}%"),
         bw - pad - 400.0 * s,
@@ -346,8 +350,8 @@ pub fn list<'a>(
             ch,
             4.0 * s,
             Paint::Linear(
-                if done { Rgba::hex(0x2c382d) } else { CARD },
-                Rgba::hex(0x222425),
+                if done { Rgba::hex(0x293a30) } else { CARD },
+                Rgba::hex(0x252628),
                 x,
                 y,
                 x,
@@ -363,11 +367,18 @@ pub fn list<'a>(
             1.0 * s,
             Paint::Linear(WHITE.a(0.10), WHITE.a(0.02), x, y, x, y + ch),
         );
+        if done {
+            c.rrect(x, y + 6.0 * s, 3.0 * s, ch - 12.0 * s, 1.5 * s, GREEN_LIGHT);
+        }
         let sz = 58.0 * s;
         let (ix, iy) = (x + 8.0 * s, y + (ch - sz) / 2.0);
         let (icx, icy) = (ix + sz / 2.0, iy + sz / 2.0);
         match icons(id).filter(|_| !secret) {
             Some(img) => c.image(img, ix, iy, sz, 2.0 * s, !done),
+            None if secret => {
+                c.rrect(ix, iy, sz, sz, 3.0 * s, CHIP);
+                skin::lock(&mut c, icx, icy, 28.0 * s, GREY, CHIP, false);
+            }
             None => {
                 c.rrect(ix, iy, sz, sz, 2.0 * s, if done { GREEN } else { CHIP });
                 skin::trophy(
@@ -403,7 +414,12 @@ pub fn list<'a>(
             &desc,
             tx,
             y + 35.0 * s,
-            cw - (tx - x) - 164.0 * s,
+            cw - (tx - x)
+                - if done || (e.pct > 0 && !secret) {
+                    136.0 * s
+                } else {
+                    16.0 * s
+                },
             20.0 * s,
             13.5 * s,
             400,
@@ -412,6 +428,15 @@ pub fn list<'a>(
         );
         let g = score(id);
         if g > 0 {
+            if g >= 40 {
+                skin::diamond(
+                    &mut c,
+                    x + cw - 72.0 * s,
+                    y + 22.0 * s,
+                    5.5 * s,
+                    GREEN_LIGHT,
+                );
+            }
             c.text(
                 &format!("{g} G"),
                 x + cw - right - 12.0 * s,
@@ -452,10 +477,10 @@ pub fn list<'a>(
             c.text(
                 &date,
                 x + cw - 200.0 * s - 12.0 * s,
-                y + ch - 26.0 * s,
+                y + 35.0 * s,
                 200.0 * s,
                 20.0 * s,
-                12.5 * s,
+                13.5 * s,
                 400,
                 DIM,
                 Align::Right,

@@ -10,8 +10,8 @@ use crate::progress::Progress;
 use crate::skin::{self, Palette};
 use crate::ui::{label, visible, Filter, ListState};
 
-const BG_TOP: Rgba = Rgba::hex(0x101625);
-const BG_BOTTOM: Rgba = Rgba::hex(0x182c47);
+const BG_TOP: Rgba = Rgba::hex(0x101521);
+const BG_BOTTOM: Rgba = Rgba::hex(0x1c2639);
 const CARD: Rgba = Rgba(1.0, 1.0, 1.0, 0.055);
 const CARD_DONE: Rgba = Rgba(1.0, 1.0, 1.0, 0.085);
 const TOAST: Rgba = Rgba::hex(0x232428);
@@ -90,7 +90,10 @@ fn cup(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba, lit: bool, bg: Rgba)
 
 /// The unlock toast: a small dark card with the icon, the tier's cup, "unlocked" and the name.
 pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32) -> Canvas {
-    let (bw, bh) = (440.0 * s, 84.0 * s);
+    let (bw, bh) = (
+        (crate::text::width(name, 19.0 * s, 600) + 116.0 * s).clamp(410.0 * s, 630.0 * s),
+        84.0 * s,
+    );
     let m = 12.0 * s;
     let mut c = Canvas::new(
         (bw + m * 2.0).ceil() as usize,
@@ -111,7 +114,7 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32) -> Ca
         bw,
         bh,
         12.0 * s,
-        Paint::Linear(Rgba::hex(0x353841).a(0.98), TOAST.a(0.98), m, m, m, m + bh),
+        Paint::Linear(Rgba::hex(0x303237).a(0.98), TOAST.a(0.98), m, m, m, m + bh),
     );
     c.rrect_line(m, m, bw, bh, 12.0 * s, 1.0 * s, Rgba(1.0, 1.0, 1.0, 0.07));
     let sz = 60.0 * s;
@@ -135,20 +138,20 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32) -> Ca
     let tw = m + bw - tx - 14.0 * s;
     cup(
         &mut c,
-        tx + 9.0 * s,
+        tx + 10.0 * s,
         m + 27.0 * s,
-        9.0 * s,
+        12.5 * s,
         tier_colour(tier(id)),
         true,
         TOAST,
     );
     c.text(
         w.unlocked_toast,
-        tx + 22.0 * s,
+        tx + 26.0 * s,
         m + 14.0 * s,
-        tw - 22.0 * s,
+        tw - 26.0 * s,
         26.0 * s,
-        14.0 * s,
+        15.0 * s,
         400,
         GREY,
         Align::Left,
@@ -159,46 +162,12 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32) -> Ca
         m + 40.0 * s,
         tw,
         30.0 * s,
-        18.0 * s,
-        700,
+        19.0 * s,
+        600,
         WHITE,
         Align::Left,
     );
     c
-}
-
-/// A compact right-hand card slides in, with a small metallic glint on the cup.
-pub fn toast_motion(
-    w: &Words,
-    id: u32,
-    name: &str,
-    icon: Option<&Image>,
-    s: f32,
-    open: f32,
-) -> Canvas {
-    let mut c = toast(w, id, name, icon, s);
-    let phase = (open * 0.25 / 3.4 - 0.14).rem_euclid(1.0);
-    let light = (1.0 - ((phase - 0.32) / 0.12).abs()).max(0.0);
-    let cx = 107.0 * s;
-    let cy = 35.0 * s;
-    c.line(
-        cx - 4.0 * s,
-        cy,
-        cx + 4.0 * s,
-        cy,
-        1.2 * s,
-        WHITE.a(light * 0.9),
-    );
-    c.line(
-        cx,
-        cy - 4.0 * s,
-        cx,
-        cy + 4.0 * s,
-        1.2 * s,
-        WHITE.a(light * 0.9),
-    );
-    let t = skin::ease(open);
-    c.reveal(t, (1.0 - t) * 32.0 * s, 0.0, 1.0)
 }
 
 /// The list: title and the share earned with a bar, cups counted by tier, pill tabs, one column
@@ -212,11 +181,11 @@ pub fn list<'a>(
     s: f32,
 ) -> Canvas {
     let w = i18n::words(lang);
-    let pad = 30.0 * s;
-    let (rw, rh, gap) = (1040.0 * s, 74.0 * s, 8.0 * s);
-    let head = 128.0 * s;
-    let tabs = 56.0 * s;
-    let foot = 52.0 * s;
+    let pad = 40.0 * s;
+    let (rw, rh, gap) = (1060.0 * s, 74.0 * s, 8.0 * s);
+    let head = 110.0 * s;
+    let tabs = 54.0 * s;
+    let foot = 38.0 * s;
     let bw = pad * 2.0 + rw;
     let body = (rh + gap) * PER_PAGE as f32 - gap;
     let bh = head + tabs + body + foot + pad;
@@ -243,16 +212,16 @@ pub fn list<'a>(
     c.text(
         w.title,
         pad,
-        22.0 * s,
+        14.0 * s,
         560.0 * s,
         44.0 * s,
         32.0 * s,
-        700,
+        400,
         WHITE,
         Align::Left,
     );
     let mut cx = pad;
-    let cy = 88.0 * s;
+    let cy = 77.0 * s;
     let all_done = total > 0 && got == total;
     cup(
         &mut c,
@@ -308,7 +277,7 @@ pub fn list<'a>(
     c.text(
         &pct,
         bw - pad - 300.0 * s,
-        18.0 * s,
+        10.0 * s,
         300.0 * s,
         52.0 * s,
         40.0 * s,
@@ -316,7 +285,7 @@ pub fn list<'a>(
         WHITE,
         Align::Right,
     );
-    let (bx, by, bl) = (bw - pad - 300.0 * s, 80.0 * s, 300.0 * s);
+    let (bx, by, bl) = (bw - pad - 300.0 * s, 70.0 * s, 300.0 * s);
     c.rrect(bx, by, bl, 6.0 * s, 3.0 * s, CHIP);
     if frac > 0.0 {
         c.rrect(
@@ -341,7 +310,7 @@ pub fn list<'a>(
     );
 
     c.mark_underlay();
-    skin::tabs(&mut c, &PAL, lang, total, got, st, pad, head, rw, 0, s);
+    skin::tabs(&mut c, &PAL, lang, total, got, st, pad, head, rw, 2, s);
 
     let ids = visible(p, pack, st.filter);
     let gy = head + tabs;
@@ -373,35 +342,35 @@ pub fn list<'a>(
             gy + slot as f32 * (rh + gap) + (1.0 - arrive) * 14.0 * s,
         );
         c.opacity(arrive);
-        c.rrect(x, y + 2.0 * s, rw, rh, 10.0 * s, Rgba(0.0, 0.0, 0.0, 0.13));
-        c.rrect(
-            x,
-            y,
-            rw,
-            rh,
-            10.0 * s,
-            Paint::Linear(
-                if done { CARD_DONE } else { CARD },
-                Rgba(1.0, 1.0, 1.0, 0.015),
+        // Quiet horizontal separators keep the trophy column easy to scan.
+        if done {
+            c.rrect(
                 x,
                 y,
-                x,
-                y + rh,
-            ),
-        );
-        c.rrect_line(
-            x,
-            y,
-            rw,
-            rh,
-            10.0 * s,
-            1.0 * s,
-            Paint::Linear(WHITE.a(0.12), WHITE.a(0.025), x, y, x, y + rh),
-        );
+                rw,
+                rh,
+                9.0 * s,
+                Paint::Linear(CARD_DONE, CARD, x, y, x, y + rh),
+            );
+        } else {
+            c.rrect(x, y + rh - s, rw, s, 0.0, WHITE.a(0.09));
+        }
         let sz = 58.0 * s;
         let (ix, iy) = (x + 8.0 * s, y + (rh - sz) / 2.0);
         match icons(id).filter(|_| !secret) {
             Some(img) => c.image(img, ix, iy, sz, 6.0 * s, !done),
+            None if secret => {
+                c.rrect(ix, iy, sz, sz, 6.0 * s, CHIP);
+                skin::lock(
+                    &mut c,
+                    ix + sz / 2.0,
+                    iy + sz / 2.0,
+                    28.0 * s,
+                    GREY,
+                    BG_BOTTOM,
+                    false,
+                );
+            }
             None => {
                 c.rrect(ix, iy, sz, sz, 6.0 * s, Rgba(1.0, 1.0, 1.0, 0.07));
                 cup(
@@ -423,8 +392,8 @@ pub fn list<'a>(
             y + 10.0 * s,
             rw - (tx - x) - right,
             28.0 * s,
-            17.5 * s,
-            700,
+            19.0 * s,
+            500,
             if done || !secret { WHITE } else { GREY },
             Align::Left,
         );
@@ -440,11 +409,11 @@ pub fn list<'a>(
             Align::Left,
         );
         // the tier's cup, and under it when it was earned or how far along it is
-        let (kx, kr) = (x + rw - 30.0 * s, 13.0 * s);
+        let (kx, kr) = (x + rw - 35.0 * s, 21.0 * s);
         cup(
             &mut c,
             kx,
-            y + 24.0 * s,
+            y + rh / 2.0,
             kr,
             tier_colour(tier(id)),
             done,
@@ -459,13 +428,13 @@ pub fn list<'a>(
         };
         c.text(
             &sub,
-            x + rw - right - 12.0 * s,
-            y + 42.0 * s,
+            x + rw - right - 76.0 * s,
+            y + 26.0 * s,
             right,
             22.0 * s,
-            13.0 * s,
+            14.0 * s,
             400,
-            if done { GREY } else { DIM },
+            GREY,
             Align::Right,
         );
         if !done && e.pct > 0 && !secret {
@@ -483,7 +452,7 @@ pub fn list<'a>(
         c.opacity(1.0);
     }
 
-    let fy = bh - pad - 28.0 * s;
+    let fy = bh - 48.0 * s;
     skin::footer(&mut c, &PAL, pad, fy, st, lang, s);
     if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
         let pages = ids.len().div_ceil(PER_PAGE).max(1);

@@ -27,13 +27,29 @@ pub struct Palette {
     pub round: f32,
 }
 
-/// The unlock toast in `theme`. `open` runs 0 to 1 while it comes in (themes that unfold use it).
+/// Unlock details shared by samples and actual notifications.
+#[derive(Clone, Copy)]
+pub struct Unlock {
+    pub id: u32,
+    pub hidden: bool,
+}
+
+impl From<u32> for Unlock {
+    fn from(id: u32) -> Self {
+        Self { id, hidden: false }
+    }
+}
+
+thread_local! {
+    static TOAST_PENDING: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+}
+
+/// The time is measured in multiples of the theme's entrance duration.
 #[allow(clippy::too_many_arguments)]
-/// `open` is the time since the toast started over `toast_in`: 0 to 1 while it comes in, then on.
 pub fn toast(
     theme: Theme,
     lang: Lang,
-    id: u32,
+    unlock: impl Into<Unlock>,
     name: &str,
     icon: Option<&Image>,
     got: usize,
@@ -42,24 +58,129 @@ pub fn toast(
     open: f32,
 ) -> Canvas {
     let w = crate::i18n::words(lang);
-    match theme {
-        Theme::Own => {
-            let mut c = crate::ui::toast(w, name, icon, got, total, s);
-            c.sheen(
-                18.0 * s,
-                18.0 * s,
-                540.0 * s,
-                96.0 * s,
-                48.0 * s,
-                (open * 0.3 - 0.35).max(0.0) / 3.6,
-                0.12,
-            );
-            let t = ease(open);
-            c.reveal(t, 0.0, (1.0 - t) * 16.0 * s, 0.94 + 0.06 * t)
+    let Unlock { id, hidden } = unlock.into();
+    let rare = crate::ps::tier(id) == crate::ps::Tier::Gold;
+    let sec = open * toast_in(theme);
+    TOAST_PENDING.set(sec < 0.5);
+    let (mut c, cx, cy, r, tint) = match theme {
+        Theme::Own => (
+            crate::ui::toast(w, name, icon, got, total, s),
+            66.0,
+            66.0,
+            36.0,
+            Rgba::hex(0xffcd74),
+        ),
+        Theme::Xbox => {
+            let c = crate::xbox::toast(w, id, name, icon, s, open);
+            let x = crate::xbox::medal_x(c.w as f32, s, open) / s;
+            (c, x, 48.0, 33.0, Rgba::hex(0x80ed83))
         }
-        Theme::Xbox => crate::xbox::toast(w, id, name, icon, s, open),
-        Theme::PlayStation => crate::ps::toast_motion(w, id, name, icon, s, open),
+        Theme::PlayStation => (
+            crate::ps::toast(w, id, name, icon, s),
+            54.0,
+            54.0,
+            30.0,
+            Rgba::hex(0xc5e0ff),
+        ),
+    };
+    let (cx, cy, r) = (cx * s, cy * s, r * s);
+    let flash = (1.0 - ((sec - 0.135) / 0.135).abs()).max(0.0);
+    if flash > 0.0 {
+        let radius = r * (0.92 + sec * 1.1);
+        c.arc(cx, cy, radius, 2.0 * s, 1.0, tint.a(flash * 0.85));
+        c.circle(cx, cy, r * 0.96, tint.a(flash * 0.21));
     }
+    if rare {
+        let k = (1.0 - ((sec - 0.25) / 0.22).abs()).max(0.0);
+        for (dx, dy, size) in [(0.75, -0.68, 8.0), (-0.77, 0.55, 5.0), (0.4, -1.0, 3.0)] {
+            sparkle(
+                &mut c,
+                cx + r * dx,
+                cy + r * dy,
+                size * s * k,
+                Rgba::hex(0xffedac),
+            );
+        }
+    }
+    if (rare || hidden) && (theme != Theme::Xbox || open > 0.25) {
+        let (x, y) = (cx + r * 0.72, cy + r * 0.68);
+        let dark = Rgba::hex(0x181926);
+        let colour = if hidden {
+            Rgba::hex(0xc5b9ff)
+        } else {
+            Rgba::hex(0xffdb87)
+        };
+        c.circle(x, y, 12.0 * s, dark);
+        c.circle(x, y, 10.0 * s, colour);
+        if hidden {
+            lock(&mut c, x, y, 15.0 * s, dark, colour, true);
+        } else {
+            diamond(&mut c, x, y, 6.0 * s, dark);
+        }
+    }
+    let phase = ((sec - 0.1) / 0.4).clamp(0.0, 1.0);
+    if phase > 0.0 && phase < 1.0 {
+        let (x, y, bw, bh, rad, strength) = match theme {
+            Theme::Own => (18.0, 18.0, 540.0, 96.0, 24.0, 0.16),
+            Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.25),
+            Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
+        };
+        c.sheen(x * s, y * s, bw * s, bh * s, rad * s, phase, strength);
+    }
+    let t = ease(open);
+    match theme {
+        Theme::Xbox => c,
+        Theme::Own => c.reveal(t, 0.0, ((1.0 - t) * 10.0 * s).round(), 1.0),
+        Theme::PlayStation => c.reveal(t, ((1.0 - t) * 12.0 * s).round(), 0.0, 1.0),
+    }
+}
+
+fn sparkle(c: &mut Canvas, x: f32, y: f32, r: f32, col: Rgba) {
+    if r < 0.5 {
+        return;
+    }
+    c.fill(
+        x - r - 1.0,
+        y - r - 1.0,
+        x + r + 1.0,
+        y + r + 1.0,
+        col.into(),
+        |px, py| {
+            let (u, v) = ((px - x).abs(), (py - y).abs());
+            r + 0.5 - u - v - 3.0 * u * v / r
+        },
+    );
+}
+
+pub fn diamond(c: &mut Canvas, x: f32, y: f32, r: f32, col: Rgba) {
+    c.fill(
+        x - r - 1.0,
+        y - r - 1.0,
+        x + r + 1.0,
+        y + r + 1.0,
+        col.into(),
+        |px, py| 0.5 + (r - (px - x).abs() - (py - y).abs()) * std::f32::consts::FRAC_1_SQRT_2,
+    );
+}
+
+pub fn lock(c: &mut Canvas, x: f32, y: f32, size: f32, col: Rgba, bg: Rgba, open: bool) {
+    let u = size / 24.0;
+    let offset = if open { 4.0 * u } else { 0.0 };
+    c.rrect_line(
+        x - 7.0 * u + offset,
+        y - 11.0 * u,
+        14.0 * u,
+        17.0 * u,
+        7.0 * u,
+        2.5 * u,
+        col,
+    );
+    if open {
+        c.rrect(x + 6.0 * u, y - 4.0 * u, 6.0 * u, 9.0 * u, 0.0, bg);
+    }
+    c.rrect(x - 9.0 * u, y - 2.0 * u, 18.0 * u, 13.0 * u, 3.0 * u, col);
+    c.circle(x, y + 3.0 * u, 2.0 * u, bg);
+    c.line(x, y + 3.0 * u, x, y + 7.0 * u, 2.0 * u, bg);
 }
 
 /// The list (or the settings page) in `theme`.
@@ -169,44 +290,17 @@ pub fn list<'a>(
         *cache = Some((key, c.clone()));
         c
     });
-    let (x, y, w, h, _r, step, cols, pal) = match theme {
-        Theme::Own => (
-            42.0,
-            174.0,
-            520.0,
-            74.0,
-            14.0,
-            84.0,
-            2,
-            crate::ui::palette(),
-        ),
-        Theme::Xbox => (
-            26.0,
-            158.0,
-            540.0,
-            74.0,
-            4.0,
-            82.0,
-            2,
-            crate::xbox::palette(),
-        ),
-        Theme::PlayStation => (
-            30.0,
-            184.0,
-            1040.0,
-            74.0,
-            10.0,
-            82.0,
-            1,
-            crate::ps::palette(),
-        ),
+    let (x, y, w, h, step, cols, pal) = match theme {
+        Theme::Own => (45.0, 164.0, 520.0, 69.0, 79.0, 2, crate::ui::palette()),
+        Theme::Xbox => (26.0, 158.0, 540.0, 74.0, 82.0, 2, crate::xbox::palette()),
+        Theme::PlayStation => (40.0, 164.0, 1060.0, 74.0, 82.0, 1, crate::ps::palette()),
     };
     if !settled {
         if st.motion.from_filter.is_some_and(|prev| prev != st.filter) {
             let (ty, tw, tx, style) = match theme {
-                Theme::Own => (130.0, 1050.0, 42.0, 0),
+                Theme::Own => (120.0, 1050.0, 45.0, 0),
                 Theme::Xbox => (108.0, 1088.0, 26.0, 1),
-                Theme::PlayStation => (128.0, 1040.0, 30.0, 0),
+                Theme::PlayStation => (110.0, 1060.0, 40.0, 2),
             };
             let mut strip =
                 c.background_strip(0, (ty * s) as usize, c.w, (42.0 * s).ceil() as usize);
@@ -276,8 +370,8 @@ pub fn list<'a>(
             };
             if theme == Theme::Own {
                 let mut ring = c.background_strip(
-                    (1014.0 * s) as usize,
-                    (28.0 * s) as usize,
+                    (1017.0 * s) as usize,
+                    (22.0 * s) as usize,
                     (84.0 * s) as usize,
                     (84.0 * s) as usize,
                 );
@@ -290,12 +384,12 @@ pub fn list<'a>(
                     frac * fill_motion(st),
                     pal.accent,
                 );
-                c.patch_region(&ring, (1014.0 * s) as usize, (28.0 * s) as usize);
+                c.patch_region(&ring, (1017.0 * s) as usize, (22.0 * s) as usize);
             } else {
                 let (bx, by, bw, bh) = if theme == Theme::Xbox {
                     (26.0, 86.0, 1088.0, 4.0)
                 } else {
-                    (770.0, 80.0, 300.0, 6.0)
+                    (800.0, 70.0, 300.0, 6.0)
                 };
                 progress_patch(
                     &mut c,
@@ -329,9 +423,9 @@ pub fn list<'a>(
                     let e = p.get(*id);
                     if !e.unlocked() && e.pct > 0 && (!pack.is_hidden(*id) || st.reveal_hidden) {
                         let (dx, dy, barw, barh) = match theme {
-                            Theme::Own => (81.0, 62.0, 423.0, 4.0),
+                            Theme::Own => (75.0, 57.0, 429.0, 4.0),
                             Theme::Xbox => (80.0, 63.0, 446.0, 4.0),
-                            Theme::PlayStation => (82.0, 64.0, 768.0, 3.0),
+                            Theme::PlayStation => (82.0, 64.0, 788.0, 3.0),
                         };
                         let gap = if theme == Theme::Xbox { 8.0 } else { 10.0 };
                         let bar_palette = Palette {
@@ -410,7 +504,8 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 return c.clone();
             }
         }
-        let mut highlight = Canvas::new(width.ceil() as usize, (SETTING_HEIGHT * s).ceil() as usize);
+        let mut highlight =
+            Canvas::new(width.ceil() as usize, (SETTING_HEIGHT * s).ceil() as usize);
         highlight.rrect(
             0.0,
             0.0,
@@ -474,9 +569,31 @@ fn progress_patch(c: &mut Canvas, pal: &Palette, x: f32, y: f32, w: f32, h: f32,
 
 /// A key on the keyboard.
 pub fn keycap(c: &mut Canvas, pal: &Palette, x: f32, y: f32, label: &str, s: f32) -> f32 {
-    let px = 13.0 * s;
+    let px = (13.0 * s).max(9.0);
     let tw = crate::text::width(label, px, 700) + 14.0 * s;
-    c.rrect(x, y, tw, 24.0 * s, pal.round * s, pal.chip);
+    c.rrect(
+        x,
+        y + 2.0 * s,
+        tw,
+        24.0 * s,
+        pal.round * s,
+        Rgba::hex(0x060711).a(0.6),
+    );
+    c.rrect(
+        x,
+        y,
+        tw,
+        24.0 * s,
+        pal.round * s,
+        Paint::Linear(
+            pal.chip.mix(pal.text, 0.12),
+            pal.chip,
+            x,
+            y,
+            x,
+            y + 24.0 * s,
+        ),
+    );
     c.rrect_line(x, y, tw, 24.0 * s, pal.round * s, 1.0 * s, pal.line);
     c.text(label, x, y, tw, 24.0 * s, px, 700, pal.text, Align::Center);
     tw
@@ -535,6 +652,7 @@ fn face(c: &mut Canvas, pal: &Palette, x: f32, y: f32, button: u16, device: Devi
     let r = 12.0 * s;
     let (cx, cy) = (x + r, y + r);
     c.circle(cx, cy, r, pal.chip);
+    c.arc(cx, cy, r, s.max(0.9), 1.0, pal.sub.a(0.65));
     if device == Device::PlayStation {
         let k = r * 0.42;
         match button {
@@ -858,7 +976,14 @@ fn settings_draw(
                 .map(|k| crate::text::width(k, 13.0 * s, 700) + 14.0 * s)
                 .sum::<f32>()
                 + row.value.matches('+').count() as f32 * 13.0 * s;
-            key_chord(c, pal, vx + vw - tw, ry + (rh - 24.0 * s) / 2.0, &row.value, s);
+            key_chord(
+                c,
+                pal,
+                vx + vw - tw,
+                ry + (rh - 24.0 * s) / 2.0,
+                &row.value,
+                s,
+            );
         } else if i == 5 || i == 7 {
             let off = crate::i18n::ALL
                 .iter()
@@ -943,14 +1068,41 @@ pub fn trophy(c: &mut Canvas, cx: f32, cy: f32, r: f32, fg: Rgba, bg: Rgba) {
 }
 
 pub fn trophy_paint(c: &mut Canvas, cx: f32, cy: f32, r: f32, fg: Paint, bg: Rgba) {
+    let u = r / 16.0;
     for side in [-1.0, 1.0] {
-        c.circle(cx + side * 0.36 * r, cy - 0.22 * r, 0.2 * r, fg);
-        c.circle(cx + side * 0.36 * r, cy - 0.22 * r, 0.1 * r, bg);
+        c.rrect_line(
+            cx + if side < 0.0 { -12.0 * u } else { 4.0 * u },
+            cy - 8.0 * u,
+            8.0 * u,
+            10.0 * u,
+            4.0 * u,
+            (2.0 * u).max(0.85),
+            fg,
+        );
     }
-    c.rrect(cx - 0.36 * r, cy - 0.5 * r, 0.72 * r, 0.62 * r, 0.3 * r, fg);
-    c.rrect(cx - 0.36 * r, cy - 0.5 * r, 0.72 * r, 0.2 * r, 0.0, fg);
-    c.rrect(cx - 0.07 * r, cy + 0.05 * r, 0.14 * r, 0.3 * r, 0.0, fg);
-    c.rrect(cx - 0.3 * r, cy + 0.32 * r, 0.6 * r, 0.14 * r, 0.04 * r, fg);
+    c.rrect(cx - 1.5 * u, cy, 3.0 * u, 9.0 * u, u, fg);
+    c.rrect(cx - 7.0 * u, cy - 10.0 * u, 14.0 * u, 14.0 * u, 7.0 * u, fg);
+    c.rrect(cx - 7.0 * u, cy - 10.0 * u, 14.0 * u, 7.0 * u, 1.0 * u, fg);
+    c.rrect(cx - 8.0 * u, cy - 11.0 * u, 16.0 * u, 2.0 * u, u, fg);
+    c.rrect(cx - 6.0 * u, cy + 8.0 * u, 12.0 * u, 2.8 * u, u, fg);
+    if r > 10.0 {
+        c.line(
+            cx - 4.0 * u,
+            cy - 7.0 * u,
+            cx - 4.0 * u,
+            cy - 3.0 * u,
+            1.5 * u,
+            bg.a(0.36),
+        );
+        c.line(
+            cx - 2.0 * u,
+            cy + 6.0 * u,
+            cx + 2.0 * u,
+            cy + 6.0 * u,
+            1.6 * u,
+            fg,
+        );
+    }
 }
 
 /// Achievements on one page of the list in `theme`.
@@ -984,8 +1136,8 @@ pub fn list_animating(_theme: Theme, st: &ListState) -> bool {
 
 /// Whether the toast should be drawn again next frame; `open` is the time since it started
 /// over `toast_in` (1 when it is fully in, more after).
-pub fn toast_live(_theme: Theme, _open: f32) -> bool {
-    true
+pub fn toast_live(theme: Theme, open: f32) -> bool {
+    open * toast_in(theme) < 0.5 || TOAST_PENDING.get()
 }
 
 pub fn ease(t: f32) -> f32 {
@@ -1100,15 +1252,19 @@ pub fn tabs(
     }
     for (i, (_, text)) in labels.iter().enumerate() {
         let (tx, tw) = positions[i];
-        if style != 1 && i != cur {
+        if style == 0 && i != cur {
             c.rrect_line(tx, y, tw, 34.0 * s, 17.0 * s, 1.0 * s, pal.line);
         }
-        let col = if style != 1 && i == cur {
-            pal.text.mix(pal.on_accent, t)
-        } else if i == cur {
-            pal.text
+        let center = tx + tw * 0.5;
+        let coverage = ((center - ix).min(ix + iw - center) / (tw * 0.38)).clamp(0.0, 1.0);
+        let col = if style == 1 {
+            if i == cur {
+                pal.text
+            } else {
+                pal.sub
+            }
         } else {
-            pal.sub
+            pal.sub.mix(pal.on_accent, coverage)
         };
         c.text(text, tx, y, tw, 34.0 * s, fs, 600, col, Align::Center);
     }

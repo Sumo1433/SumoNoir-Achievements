@@ -833,7 +833,12 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             let hold = cfg.toast_seconds;
             // themes that unfold are drawn again while they come in
             if tt.px.1 == 0 || skin::toast_live(cfg.theme, t / tin) {
-                let c = skin::toast(cfg.theme, lang, tt.id, &tt.name, if tt.sample && pack.is_hidden(tt.id) && !progress.get(tt.id).unlocked() { None } else { icons.get(&pack, tt.id) }, tt.got, tt.total, tt.s, t / tin);
+                // A sample must keep both the artwork and title of an unearned secret private.
+                let hidden = pack.is_hidden(tt.id);
+                let masked = tt.sample && hidden && !progress.get(tt.id).unlocked();
+                let icon = if masked { None } else { icons.get(&pack, tt.id) };
+                let unlock = skin::Unlock { id: tt.id, hidden };
+                let c = skin::toast(cfg.theme, lang, unlock, &tt.name, icon, tt.got, tt.total, tt.s, t / tin);
                 tt.px = (c.bgra(), c.w, c.h);
             }
             let a = if t < tin {

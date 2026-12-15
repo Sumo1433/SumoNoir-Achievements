@@ -1,5 +1,5 @@
 // SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
-//! Text as a coverage mask. On Windows, GDI draws it with the system's UI font (font linking
+//! Text as a coverage mask. On Windows, GDI draws it with the installed Arial font (font linking
 //! covers Chinese); elsewhere (tests and previews) fontdue does, with a font from the system.
 
 /// A line of text: `w` x `h` coverage values, 0 to 255.
@@ -28,7 +28,7 @@ mod imp {
         fn new(px: f32, weight: u16) -> Dc {
             unsafe {
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
-                let face = wide("Segoe UI");
+                let face = wide("Arial");
                 // ANTIALIASED_QUALITY: grey coverage that keeps its shape on any background
                 let font = CreateFontW(
                     -(px.round() as i32),
