@@ -52,7 +52,7 @@ Each theme has its own notification, list and sound. Switch between them in the 
 | Theme | Look | Notification |
 |---|---|---|
 | Own | Night violet, gold, a star medal, two columns | Bottom centre, rises in |
-| Xbox style | Graphite, green, G scores, two columns | Bottom centre, unfolds from a circle |
+| Xbox style | Graphite, green, G scores, list with a details panel | Bottom centre, unfolds from a circle |
 | PlayStation style | Midnight blue, white, one long list, metal trophies | Top right, slides in from the side |
 
 <details>

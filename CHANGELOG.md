@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 (December 2026)
 
+- New look: Xbox and PlayStation themes much closer to the consoles, ten compact rows a page with a details panel; the own theme keeps its two columns with an English title.
+- Recently unlocked: the last five achievements on the All tab; the Unlocked tab goes from newest to oldest.
+- Play time from the game itself: total in the header, Jason, Lucia and together on the 100% tab.
+- Settings: Test notification shows a sample unlock with its sound.
+- A soft glow on unlock; the notification no longer blinks over the open list.
 - Achievements and the 100% tab in all 12 languages of the menu: Ukrainian, Spanish, Italian, Polish, Brazilian Portuguese, Turkish and Traditional Chinese join English, Russian, German, French and Simplified Chinese.
 - Jaxe: the mod finds the game's saves through `JAXE_DATA_DIR` ([#4](https://github.com/Sumo1433/SumoNoir-Achievements/pull/4), thank you @Nitro112!).
 
