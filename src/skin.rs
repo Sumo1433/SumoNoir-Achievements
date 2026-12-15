@@ -181,46 +181,45 @@ pub fn toast(
     }
 }
 
-/// How long the unlock burst lasts, in seconds from the toast's start.
-const BURST_END: f32 = 1.35;
+/// How long the unlock glow lasts, in seconds from the toast's start.
+const BURST_END: f32 = 1.15;
 
-/// The unlock burst: sparks fly out of the icon, drift up and fade, as on the console. The same
-/// achievement always throws the same pattern (a hash of its id, no random state per frame).
+/// The unlock glow: a soft bloom behind the icon, then a few motes of light that rise from
+/// its edge and fade, slowly, as on the console. No stars, no burst. The same achievement
+/// always gets the same motes (a hash of its id, no random state per frame).
 #[allow(clippy::too_many_arguments)]
 fn burst(c: &mut Canvas, theme: Theme, id: u32, rare: bool, cx: f32, cy: f32, r: f32, sec: f32, s: f32) {
-    let start = 0.12;
+    let start = 0.1;
     if sec <= start || sec >= BURST_END {
         return;
     }
-    let (a, b) = match theme {
-        Theme::PlayStation => (Rgba::hex(0xf4f8ff), Rgba::hex(0xffd98a)),
-        Theme::Xbox => (Rgba::hex(0xc9ffcb), Rgba::hex(0x6ee36f)),
-        Theme::Own => (Rgba::hex(0xff8ad8), Rgba::hex(0x7ffcf2)),
+    let (glow, mote) = match theme {
+        Theme::PlayStation => (Rgba::hex(0x9cc8ff), Rgba::hex(0xf2f7ff)),
+        Theme::Xbox => (Rgba::hex(0x6fe36f), Rgba::hex(0xd8ffd8)),
+        Theme::Own => (Rgba::hex(0xff7fd0), Rgba::hex(0xfff0fa)),
     };
-    let n = if rare { 34 } else { 22 };
+    // bloom: rises fast, falls slowly
+    let k = (sec - start) / (BURST_END - start);
+    let bloom = (k * 6.0).min(1.0) * (1.0 - k).powi(2);
+    if bloom > 0.01 {
+        c.shadow(cx - r, cy - r, 2.0 * r, 2.0 * r, r * 0.3, 16.0 * s, glow.a(0.35 * bloom));
+    }
+    let n = if rare { 12 } else { 8 };
     for i in 0..n {
         let h = (id.wrapping_mul(0x9e37_79b9) ^ (i as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0xc2b2_ae35);
-        let f = |k: u32| ((h >> k) & 0xff) as f32 / 255.0;
-        let delay = f(0) * 0.18;
-        let life = 0.75 + f(8) * 0.4;
-        let t = (sec - start - delay) / life;
+        let f = |b: u32| ((h >> b) & 0xff) as f32 / 255.0;
+        let t = (sec - start - f(0) * 0.25) / (0.7 + f(8) * 0.25);
         if !(0.0..1.0).contains(&t) {
             continue;
         }
-        let angle = (i as f32 + f(16) * 0.8) / n as f32 * std::f32::consts::TAU;
-        let reach = r * (0.5 + f(24) * 0.9);
-        let d = r * 0.85 + reach * ease(t);
-        let x = cx + angle.cos() * d;
-        // sparks drift upward as they fade
-        let y = cy + angle.sin() * d * 0.7 - t * t * 14.0 * s;
-        let fade = (1.0 - t).powi(2) * (0.75 + 0.25 * (t * 18.0 + i as f32).sin());
-        let col = if f(4) > 0.6 { b } else { a };
-        let size = (1.8 + f(12) * 3.2) * s * (1.0 - 0.45 * t);
-        if f(20) > 0.5 {
-            sparkle(c, x, y, size * 2.2, col.a(fade));
-        } else {
-            c.circle(x, y, size * 0.8, col.a(fade));
-        }
+        // from a point on the icon's edge, upward with a little sway
+        let a = (i as f32 + f(16) * 0.6) / n as f32 * std::f32::consts::TAU;
+        let x = cx + a.cos() * r * 0.95 + (t * 5.0 + f(24) * 6.0).sin() * 2.0 * s;
+        let y = cy + a.sin() * r * 0.95 - ease(t) * (14.0 + f(12) * 12.0) * s;
+        let alpha = (t * 5.0).min(1.0) * (1.0 - t).powi(2);
+        let size = (1.2 + f(4) * 1.2) * s;
+        c.shadow(x - size * 2.0, y - size * 2.0, size * 4.0, size * 4.0, size * 2.0, 3.0 * s, glow.a(0.45 * alpha));
+        c.circle(x, y, size, mote.a(0.9 * alpha));
     }
 }
 
