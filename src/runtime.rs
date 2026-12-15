@@ -803,7 +803,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let c: Canvas = skin::list(cfg.theme, lang, &pack, &progress, &|id| cache.get(&id).and_then(Option::as_ref), &st, s);
                 let x = r.left + (r.right - r.left - c.w as i32) / 2;
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
-                present(list_win, TOPMOST, &c.bgra(), c.w, c.h, (x, y), 255);
+                // right under a toast on screen, so the list never covers it for a frame (it blinked)
+                present(list_win, if toast.is_some() { toast_win } else { TOPMOST }, &c.bgra(), c.w, c.h, (x, y), 255);
                 if let Some(tt) = &mut toast { tt.last_present = None; }
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
                 if toggled {
