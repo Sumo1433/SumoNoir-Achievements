@@ -36,7 +36,7 @@ pub fn palette() -> Palette {
     PAL
 }
 
-pub const PER_PAGE: usize = 5;
+pub const PER_PAGE: usize = 10;
 
 /// Gamerscore by id (index + 1), 1000 in all.
 const SCORES: [u32; 54] = [
@@ -247,185 +247,70 @@ pub fn list<'a>(
             GREEN_LIGHT,
         );
     }
-    // Reserve one strip above the five rows only when there is a history.
+    // Compact rows, ten to a page; one strip above them only when there is a history.
     let recent = skin::has_recent(st.filter, got);
-    let (top, step, height) = if recent {
-        (276, 95, 83.0)
-    } else {
-        (181, 114, 102.0)
-    };
+    let (top, bottom) = if recent { (276.0, 744.0) } else { (181.0, 744.0) };
+    let step = (bottom - top) / PER_PAGE as f32;
+    let height = step - 6.0;
     for (slot, &id) in ids.iter().enumerate() {
         let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
         let e = p.get(id);
         let done = e.unlocked();
         let selected = st.cursor == slot;
-        let y = (top + step * slot) as f32 * s;
+        let y = (top + step * slot as f32) * s;
         let icon = if secret { None } else { icons(id) };
         let (x, bw, bh) = (410.0 * s, 970.0 * s, height * s);
         if selected {
             c.rrect_line(
-                x - 5.0 * s,
-                y - 5.0 * s,
-                bw + 10.0 * s,
-                bh + 10.0 * s,
-                10.0 * s,
-                3.5 * s,
+                x - 3.0 * s,
+                y - 3.0 * s,
+                bw + 6.0 * s,
+                bh + 6.0 * s,
+                7.0 * s,
+                2.5 * s,
                 GREEN_LIGHT,
             );
-            c.rrect_line(
-                x - s,
-                y - s,
-                bw + 2.0 * s,
-                bh + 2.0 * s,
-                7.0 * s,
-                1.5 * s,
-                PANEL,
-            );
+            // the selected achievement, on the left: picture, name and state
+            let (big, bx, by) = (170.0 * s, 127.5 * s, 338.0 * s);
             if let Some(img) = icon {
-                c.image(img, 77.0 * s, 359.0 * s, 271.0 * s, 6.0 * s, false);
+                c.image(img, bx, by, big, 5.0 * s, false);
             } else if secret {
-                skin::lock(&mut c, 212.0 * s, 507.0 * s, 120.0 * s, GREY, PANEL, false);
+                skin::lock(&mut c, bx + big / 2.0, by + big / 2.0, 80.0 * s, GREY, PANEL, false);
             } else {
-                skin::trophy(&mut c, 212.0 * s, 507.0 * s, 100.0 * s, GREY, PANEL);
+                skin::trophy(&mut c, bx + big / 2.0, by + big / 2.0, 66.0 * s, GREY, PANEL);
             }
-            c.caption(
-                &name,
-                60.0 * s,
-                640.0 * s,
-                305.0 * s,
-                64.0 * s,
-                23.0 * s,
-                600,
-                WHITE,
-                Align::Center,
-            );
-            c.text(
-                &skin::status(lang, p, id, secret),
-                60.0 * s,
-                704.0 * s,
-                305.0 * s,
-                30.0 * s,
-                17.0 * s,
-                400,
-                GREY,
-                Align::Center,
-            );
+            c.caption(&name, 60.0 * s, 522.0 * s, 305.0 * s, 54.0 * s, 20.0 * s, 600, WHITE, Align::Center);
+            c.caption(&desc, 60.0 * s, 578.0 * s, 305.0 * s, 60.0 * s, 15.0 * s, 400, NAME, Align::Center);
+            c.text(&skin::status(lang, p, id, secret), 60.0 * s, 644.0 * s, 305.0 * s, 26.0 * s, 15.0 * s, 400, GREY, Align::Center);
         }
-        c.rrect(
-            x,
-            y,
-            bw,
-            bh,
-            6.0 * s,
-            if selected { Rgba::hex(0x3c3c3c) } else { CARD },
-        );
+        c.rrect(x, y, bw, bh, 5.0 * s, if selected { Rgba::hex(0x3c3c3c) } else { CARD });
+        let ic = bh - 8.0 * s;
         if let Some(img) = icon {
-            c.image(
-                img,
-                x + 10.0 * s,
-                y + 10.0 * s,
-                bh - 20.0 * s,
-                4.0 * s,
-                !done,
-            );
+            c.image(img, x + 4.0 * s, y + 4.0 * s, ic, 3.0 * s, !done);
         } else if secret {
-            skin::lock(
-                &mut c,
-                x + bh * 0.5,
-                y + bh * 0.5,
-                38.0 * s,
-                GREY,
-                CARD,
-                false,
-            );
+            skin::lock(&mut c, x + bh * 0.5, y + bh * 0.5, 22.0 * s, GREY, CARD, false);
         } else {
-            skin::trophy(
-                &mut c,
-                x + bh * 0.5,
-                y + bh * 0.5,
-                (bh * 0.32).min(32.0 * s),
-                NAME,
-                CARD,
-            );
+            skin::trophy(&mut c, x + bh * 0.5, y + bh * 0.5, (bh * 0.3).min(20.0 * s), NAME, CARD);
         }
         if done {
-            c.circle(x + bh - 18.0 * s, y + bh - 19.0 * s, 12.0 * s, GREEN);
-            check(
-                &mut c,
-                x + bh - 18.0 * s,
-                y + bh - 19.0 * s,
-                14.0 * s,
-                WHITE,
-            );
+            let (cx, cy) = (x + 4.0 * s + ic - 5.0 * s, y + 4.0 * s + ic - 5.0 * s);
+            c.circle(cx, cy, 7.0 * s, GREEN);
+            check(&mut c, cx, cy, 8.0 * s, WHITE);
         }
-        let tx = x + bh + 10.0 * s;
-        let title_y = y + if recent { 2.0 * s } else { 9.0 * s };
-        let desc_y = y + if recent { 32.0 * s } else { 42.0 * s };
-        c.caption(
-            &name,
-            tx,
-            title_y,
-            654.0 * s,
-            35.0 * s,
-            22.0 * s,
-            600,
-            WHITE,
-            Align::Left,
-        );
-        c.caption(
-            &desc,
-            tx,
-            desc_y,
-            654.0 * s,
-            44.0 * s,
-            18.0 * s,
-            400,
-            NAME,
-            Align::Left,
-        );
+        let tx = x + bh + 8.0 * s;
+        let mid = y + bh / 2.0;
+        c.caption(&name, tx, mid - 19.0 * s, 560.0 * s, 20.0 * s, 16.0 * s, 600, WHITE, Align::Left);
+        c.caption(&desc, tx, mid + 1.0 * s, 560.0 * s, 18.0 * s, 13.0 * s, 400, NAME, Align::Left);
         if !secret && e.pct > 0 && !done {
-            let bar_y = y + bh - if recent { 7.0 * s } else { 12.0 * s };
-            c.rrect(tx, bar_y, 640.0 * s, 4.0 * s, 2.0 * s, CHIP);
-            c.rrect(
-                tx,
-                bar_y,
-                6.4 * s * e.pct as f32,
-                4.0 * s,
-                2.0 * s,
-                GREEN_LIGHT,
-            );
+            let bar_y = y + bh - 4.0 * s;
+            c.rrect(tx, bar_y, 560.0 * s, 2.5 * s, 1.2 * s, CHIP);
+            c.rrect(tx, bar_y, 5.6 * s * e.pct as f32, 2.5 * s, 1.2 * s, GREEN_LIGHT);
         }
         if score(id) >= 40 {
-            skin::diamond(
-                &mut c,
-                x + 853.0 * s,
-                title_y + 20.0 * s,
-                8.0 * s,
-                GREEN_LIGHT,
-            );
+            skin::diamond(&mut c, x + 862.0 * s, mid - 8.0 * s, 5.0 * s, GREEN_LIGHT);
         }
-        c.text(
-            &format!("{} G", score(id)),
-            x + 871.0 * s,
-            title_y + 3.0 * s,
-            77.0 * s,
-            34.0 * s,
-            20.0 * s,
-            600,
-            WHITE,
-            Align::Right,
-        );
-        c.caption(
-            &skin::status(lang, p, id, secret),
-            x + 785.0 * s,
-            desc_y + 7.0 * s,
-            163.0 * s,
-            36.0 * s,
-            16.0 * s,
-            400,
-            GREY,
-            Align::Right,
-        );
+        c.text(&format!("{} G", score(id)), x + 871.0 * s, mid - 19.0 * s, 85.0 * s, 20.0 * s, 15.0 * s, 600, WHITE, Align::Right);
+        c.caption(&skin::status(lang, p, id, secret), x + 740.0 * s, mid + 1.0 * s, 216.0 * s, 18.0 * s, 12.0 * s, 400, GREY, Align::Right);
     }
     c
 }

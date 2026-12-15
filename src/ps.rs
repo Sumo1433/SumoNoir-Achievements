@@ -37,7 +37,7 @@ pub fn palette() -> Palette {
     PAL
 }
 
-pub const PER_PAGE: usize = 5;
+pub const PER_PAGE: usize = 10;
 
 /// The tier of an achievement, from its gamerscore: 40 and up gold, 20 and up silver.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -274,17 +274,16 @@ pub fn list<'a>(
         s,
     );
     let recent = skin::has_recent(st.filter, got);
-    let (top, step, height) = if recent {
-        (274, 94, 89.0)
-    } else {
-        (179, 113, 108.0)
-    };
+    // compact rows, ten to a page
+    let top = if recent { 274.0 } else { 179.0 };
+    let step = (744.0 - top) / PER_PAGE as f32;
+    let height = step - 4.0;
     for (slot, &id) in ids.iter().enumerate() {
         let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
         let e = p.get(id);
         let done = e.unlocked();
         let selected = slot == st.cursor;
-        let y = (top + step * slot) as f32 * s;
+        let y = (top + step * slot as f32) * s;
         let mid = y + height * 0.5 * s;
         let icon = if secret { None } else { icons(id) };
         let metal = tier_colour(tier(id));
@@ -306,7 +305,7 @@ pub fn list<'a>(
                 976.0 * s,
                 179.0 * s,
                 404.0 * s,
-                560.0 * s,
+                340.0 * s,
                 16.0 * s,
                 Paint::Linear(
                     Rgba::hex(0x384252).a(0.85),
@@ -314,40 +313,40 @@ pub fn list<'a>(
                     0.0,
                     179.0 * s,
                     0.0,
-                    739.0 * s,
+                    519.0 * s,
                 ),
             );
             c.rrect_line(
                 976.0 * s,
                 179.0 * s,
                 404.0 * s,
-                560.0 * s,
+                340.0 * s,
                 16.0 * s,
                 s,
                 WHITE.a(0.09),
             );
             if let Some(img) = icon {
-                c.image(img, 1066.0 * s, 216.0 * s, 224.0 * s, 10.0 * s, false);
+                c.image(img, 1128.0 * s, 199.0 * s, 100.0 * s, 6.0 * s, false);
             } else if secret {
                 skin::lock(
                     &mut c,
                     1178.0 * s,
-                    325.0 * s,
-                    100.0 * s,
+                    249.0 * s,
+                    50.0 * s,
                     GREY,
                     BG_TOP,
                     false,
                 );
             } else {
-                cup(&mut c, 1178.0 * s, 325.0 * s, 85.0 * s, metal, done, BG_TOP);
+                cup(&mut c, 1178.0 * s, 249.0 * s, 40.0 * s, metal, done, BG_TOP);
             }
             c.caption(
                 &name,
                 1000.0 * s,
-                453.0 * s,
+                308.0 * s,
                 356.0 * s,
-                68.0 * s,
-                26.0 * s,
+                48.0 * s,
+                19.0 * s,
                 400,
                 WHITE,
                 Align::Center,
@@ -355,30 +354,30 @@ pub fn list<'a>(
             c.caption(
                 &desc,
                 999.0 * s,
-                524.0 * s,
+                356.0 * s,
                 358.0 * s,
-                82.0 * s,
-                19.0 * s,
+                74.0 * s,
+                14.0 * s,
                 400,
                 Rgba::hex(0xe0e5ee),
                 Align::Center,
             );
-            c.rrect(1000.0 * s, 633.0 * s, 356.0 * s, s, 0.0, CHIP);
-            cup(&mut c, 1018.0 * s, 684.0 * s, 20.0 * s, metal, done, BG_TOP);
+            c.rrect(1000.0 * s, 445.0 * s, 356.0 * s, s, 0.0, CHIP);
+            cup(&mut c, 1016.0 * s, 482.0 * s, 15.0 * s, metal, done, BG_TOP);
             c.text(
                 &skin::status(lang, p, id, secret),
                 1050.0 * s,
-                661.0 * s,
+                466.0 * s,
                 302.0 * s,
-                46.0 * s,
-                20.0 * s,
+                32.0 * s,
+                16.0 * s,
                 400,
                 WHITE,
                 Align::Right,
             );
         }
         if let Some(img) = icon {
-            let size = if recent { 70.0 * s } else { 80.0 * s };
+            let size = (height - 8.0) * s;
             c.image(
                 img,
                 116.0 * s - size * 0.5,
@@ -388,44 +387,44 @@ pub fn list<'a>(
                 !done,
             );
         } else if secret {
-            skin::lock(&mut c, 116.0 * s, mid, 42.0 * s, GREY, BG_TOP, false);
+            skin::lock(&mut c, 116.0 * s, mid, 24.0 * s, GREY, BG_TOP, false);
         } else {
-            cup(&mut c, 116.0 * s, mid, 33.0 * s, metal, done, BG_TOP);
+            cup(&mut c, 116.0 * s, mid, 18.0 * s, metal, done, BG_TOP);
         }
         c.caption(
             &name,
-            182.0 * s,
-            mid - 39.0 * s,
-            643.0 * s,
-            37.0 * s,
-            24.0 * s,
+            150.0 * s,
+            mid - 19.0 * s,
+            680.0 * s,
+            21.0 * s,
+            16.0 * s,
             400,
             WHITE,
             Align::Left,
         );
         c.text(
             &skin::status(lang, p, id, secret),
-            182.0 * s,
-            mid - s,
+            150.0 * s,
+            mid + 1.0 * s,
             520.0 * s,
-            30.0 * s,
-            17.0 * s,
+            18.0 * s,
+            12.5 * s,
             400,
             GREY,
             Align::Left,
         );
         if !done && !secret && e.pct > 0 {
-            c.rrect(182.0 * s, mid + 34.0 * s, 480.0 * s, 3.0 * s, 1.5 * s, CHIP);
+            c.rrect(150.0 * s, mid + height * 0.5 * s - 4.0 * s, 480.0 * s, 2.0 * s, 1.0 * s, CHIP);
             c.rrect(
-                182.0 * s,
-                mid + 34.0 * s,
+                150.0 * s,
+                mid + height * 0.5 * s - 4.0 * s,
                 4.8 * e.pct as f32 * s,
-                3.0 * s,
-                1.5 * s,
+                2.0 * s,
+                1.0 * s,
                 WHITE,
             );
         }
-        cup(&mut c, 880.0 * s, mid, 25.0 * s, metal, done, BG_TOP);
+        cup(&mut c, 900.0 * s, mid, 15.0 * s, metal, done, BG_TOP);
     }
     c
 }
