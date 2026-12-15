@@ -61,7 +61,7 @@ pub fn toast(
     let Unlock { id, hidden } = unlock.into();
     let rare = crate::ps::tier(id) == crate::ps::Tier::Gold;
     let sec = open * toast_in(theme);
-    TOAST_PENDING.set(sec < toast_in(theme).max(0.5));
+    TOAST_PENDING.set(sec < toast_in(theme).max(BURST_END));
     let (mut c, cx, cy, r, tint) = match theme {
         Theme::Own => (
             crate::ui::toast(w, name, icon, got, total, s),
@@ -145,6 +145,7 @@ pub fn toast(
             );
         }
     }
+    burst(&mut c, theme, id, rare, cx, cy, r, sec, s);
     // The large diamond already identifies the rare Xbox badge until art replaces it.
     let badge = hidden || (rare && (theme != Theme::Xbox || (icon.is_some() && open > 0.64)));
     if badge && (theme != Theme::Xbox || open > 0.25) {
@@ -177,6 +178,49 @@ pub fn toast(
         Theme::Xbox => c,
         Theme::Own => c.reveal(t, 0.0, ((1.0 - t) * 10.0 * s).round(), 1.0),
         Theme::PlayStation => c.reveal(t, ((1.0 - t) * 12.0 * s).round(), 0.0, 1.0),
+    }
+}
+
+/// How long the unlock burst lasts, in seconds from the toast's start.
+const BURST_END: f32 = 1.35;
+
+/// The unlock burst: sparks fly out of the icon, drift up and fade, as on the console. The same
+/// achievement always throws the same pattern (a hash of its id, no random state per frame).
+#[allow(clippy::too_many_arguments)]
+fn burst(c: &mut Canvas, theme: Theme, id: u32, rare: bool, cx: f32, cy: f32, r: f32, sec: f32, s: f32) {
+    let start = 0.12;
+    if sec <= start || sec >= BURST_END {
+        return;
+    }
+    let (a, b) = match theme {
+        Theme::PlayStation => (Rgba::hex(0xf4f8ff), Rgba::hex(0xffd98a)),
+        Theme::Xbox => (Rgba::hex(0xc9ffcb), Rgba::hex(0x6ee36f)),
+        Theme::Own => (Rgba::hex(0xff8ad8), Rgba::hex(0x7ffcf2)),
+    };
+    let n = if rare { 34 } else { 22 };
+    for i in 0..n {
+        let h = (id.wrapping_mul(0x9e37_79b9) ^ (i as u32).wrapping_mul(0x85eb_ca6b)).wrapping_mul(0xc2b2_ae35);
+        let f = |k: u32| ((h >> k) & 0xff) as f32 / 255.0;
+        let delay = f(0) * 0.18;
+        let life = 0.75 + f(8) * 0.4;
+        let t = (sec - start - delay) / life;
+        if !(0.0..1.0).contains(&t) {
+            continue;
+        }
+        let angle = (i as f32 + f(16) * 0.8) / n as f32 * std::f32::consts::TAU;
+        let reach = r * (0.5 + f(24) * 0.9);
+        let d = r * 0.85 + reach * ease(t);
+        let x = cx + angle.cos() * d;
+        // sparks drift upward as they fade
+        let y = cy + angle.sin() * d * 0.7 - t * t * 14.0 * s;
+        let fade = (1.0 - t).powi(2) * (0.75 + 0.25 * (t * 18.0 + i as f32).sin());
+        let col = if f(4) > 0.6 { b } else { a };
+        let size = (1.8 + f(12) * 3.2) * s * (1.0 - 0.45 * t);
+        if f(20) > 0.5 {
+            sparkle(c, x, y, size * 2.2, col.a(fade));
+        } else {
+            c.circle(x, y, size * 0.8, col.a(fade));
+        }
     }
 }
 

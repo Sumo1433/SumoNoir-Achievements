@@ -303,6 +303,8 @@ fn main() {
                 ("toast", 20, false, 0.65, 1.0),
                 ("toast-no-icon", 20, false, 0.65, 1.0),
                 ("toast-pop", 20, false, 0.15, 1.0),
+                ("toast-burst", 20, false, 0.4, 1.0),
+                ("toast-burst-rare", 13, false, 0.5, 1.0),
                 ("toast-rare", 13, false, 0.25, 1.0),
                 ("toast-hidden", 20, true, 0.6, 1.0),
                 ("toast-small", 13, false, 0.6, 0.6),
