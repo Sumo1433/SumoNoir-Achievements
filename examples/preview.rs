@@ -138,11 +138,16 @@ fn main() {
         },
     };
     if args.iter().any(|a| a == "--bench") {
+        let scale = if args.iter().any(|a| a == "--1080p") {
+            1080.0 / 810.0
+        } else {
+            1.0
+        };
         // Exclude disk I/O, PNG and the window upload. Include the first full surface
         // separately, so cache hits don't hide what a new page costs.
         for theme in Theme::ALL {
             let mut st = state(Filter::All, 0, Device::Keys);
-            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &icon, st, 1.0);
+            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &icon, st, scale);
             let start = std::time::Instant::now();
             let first = draw(&st);
             println!(

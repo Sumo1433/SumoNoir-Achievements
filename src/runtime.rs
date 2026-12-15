@@ -489,7 +489,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         }
 
         let rect = client(game);
-        let bounds = rect.map(|r| (r.left,r.top,r.right,r.bottom));
+        let bounds = rect.map(|r| (r.left, r.top, r.right, r.bottom));
         dirty |= last_rect != bounds;
         last_rect = bounds;
         let focused = !game.is_null() && unsafe { GetForegroundWindow() } == game;
@@ -836,8 +836,10 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let w = i18n::words(lang);
                 let (name, _, _) = ui::label(w, &pack, &progress, id, next.is_some());
                 let got = progress.unlocked_among(&all);
-                toast = Some(Toast { sounded: false, last_present: None, sample: next.is_none(), id, name, got, total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0) });
-
+                toast = Some(Toast {
+                    sounded: false, last_present: None, sample: next.is_none(), id, name, got,
+                    total: all.len(), t0: Instant::now(), s, px: (Vec::new(), 0, 0),
+                });
             }
         }
         let mut toast_moving = false;
@@ -883,9 +885,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                         Theme::Xbox => {}
                     }
                     let alpha = (a.clamp(0.0, 1.0) * 255.0) as u8;
-                    if toast_moving || tt.last_present != Some((x,y,alpha)) {
+                    if toast_moving || tt.last_present != Some((x, y, alpha)) {
                         present(toast_win, TOPMOST, px, w, h, (x, y), alpha);
-                        tt.last_present = Some((x,y,alpha));
+                        tt.last_present = Some((x, y, alpha));
                     }
                     // Cue the synthesised notes on the flash, medal pop or sliding card.
                     let cue = match cfg.theme {

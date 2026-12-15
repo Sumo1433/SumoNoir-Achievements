@@ -292,9 +292,9 @@ pub struct Motion {
 }
 
 impl Motion {
-    /// Whether the list is still opening or changing (every theme's moves end within 0.48 s).
+    /// Opening, switches and the checklist's progress bar all settle within 380 ms.
     pub fn moving(&self) -> bool {
-        self.clock < 0.48 || self.clock - self.changed_at < 0.39
+        self.clock < 0.30 || self.clock - self.changed_at < 0.38
     }
 }
 

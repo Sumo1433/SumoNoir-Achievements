@@ -391,7 +391,7 @@ pub fn list<'a>(
                 y * s,
                 w * s,
                 h * s,
-                600.0 * s,
+                (h + 2.0) * s,
                 0.0,
                 1,
                 vec![ease(age / 0.2)],
@@ -1123,20 +1123,6 @@ pub fn key_chord(c: &mut Canvas, pal: &Palette, x: f32, y: f32, keys: &str, s: f
         dx += keycap(c, pal, x + dx, y, key, s);
     }
     dx
-}
-
-/// Each row arrives in reading order, within 430 ms including the stagger.
-pub fn row_motion(st: &ListState, row: usize) -> f32 {
-    if st.filter == crate::ui::Filter::Settings && st.motion.from_filter == Some(st.filter) {
-        return ease(st.motion.clock / 0.3);
-    }
-
-    let age = st.motion.clock.min(st.motion.clock - st.motion.changed_at);
-    ease((age - row as f32 * 0.018) / 0.26)
-}
-
-pub fn fill_motion(st: &ListState) -> f32 {
-    ease(st.motion.clock / 0.48)
 }
 
 pub fn finish_list(c: Canvas, st: &ListState) -> Canvas {

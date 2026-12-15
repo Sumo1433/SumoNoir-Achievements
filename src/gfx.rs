@@ -161,10 +161,8 @@ fn pack_line(dst: &mut [u32], src: &[[f32; 4]], alpha: f32) {
         (&mut dst[n..], &src[n..])
     };
     for (d, p) in dst.iter_mut().zip(src) {
-        {
-            let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
-            *d = q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2]);
-        }
+        let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
+        *d = q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2]);
     }
 }
 
@@ -1256,6 +1254,9 @@ impl Canvas {
         col: Rgba,
         align: Align,
     ) {
+        if value.is_empty() {
+            return;
+        }
         let mut lines = [value, ""];
         if text::width(value, px, weight) > w {
             let mid = value.chars().count() / 2;
