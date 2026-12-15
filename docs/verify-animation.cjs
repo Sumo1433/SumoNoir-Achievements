@@ -21,7 +21,7 @@ function finish(){
   }
   decoded.copy(canvas,((y+row)*W+x)*4,row*stride,(row+1)*stride);
  }
- if([0,1,2,3,4,6,10,18,28,30,32,36,52,54,56,60,76,78,80,84,92,94,96,100,119].includes(count)){
+ if([0,1,2,3,4,6,10,18,28,30,32,36,52,54,56,60,76,78,80,84,92,94,96,100,108,110,113,119].includes(count)){
   const scan=Buffer.alloc((W*4+1)*H);for(let r=0;r<H;r++)canvas.copy(scan,r*(W*4+1)+1,r*W*4,(r+1)*W*4);
   fs.writeFileSync(path.join(out,`frame-${String(count).padStart(3,'0')}.png`),Buffer.concat([file.subarray(0,8),chunk('IHDR',ihdr),chunk('IDAT',zlib.deflateSync(scan)),chunk('IEND',Buffer.alloc(0))]));
  }
