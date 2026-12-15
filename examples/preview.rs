@@ -411,6 +411,20 @@ fn main() {
                 ),
                 &format!("{t}-list.png"),
             );
+            if theme == Theme::Own {
+                for height in [1080, 1440] {
+                    let h = height as f32;
+                    for (suffix, scale) in [
+                        ("60", 0.6 * h / 934.0),
+                        ("game", skin::list_scale(theme, h * 16.0 / 9.0, h, 1.0)),
+                    ] {
+                        save(
+                            &skin::list(theme, lang, &pack, &p, &icon, &state(Filter::All, 0, device), scale),
+                            &format!("own-list-{height}p-{suffix}.png"),
+                        );
+                    }
+                }
+            }
             let mut st = state(Filter::Settings, 0, Device::Keys);
             st.settings.note = achievements::i18n::settings_words(lang).reset_ask.into();
             save(

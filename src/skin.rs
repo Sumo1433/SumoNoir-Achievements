@@ -65,10 +65,10 @@ pub fn toast(
     let (mut c, cx, cy, r, tint) = match theme {
         Theme::Own => (
             crate::ui::toast(w, name, icon, got, total, s),
-            44.0,
-            44.0,
-            26.0,
-            Rgba::hex(0x51fff0),
+            66.0,
+            66.0,
+            36.0,
+            crate::ui::palette().accent,
         ),
         Theme::Xbox => {
             let c = crate::xbox::toast(w, id, name, icon, s, open);
@@ -147,7 +147,7 @@ pub fn toast(
     let phase = ((sec - 0.1) / 0.4).clamp(0.0, 1.0);
     if phase > 0.0 && phase < 1.0 {
         let (x, y, bw, bh, rad, strength) = match theme {
-            Theme::Own => (8.0, 8.0, 428.0, 72.0, 8.0, 0.10),
+            Theme::Own => (18.0, 18.0, 540.0, 96.0, 48.0, 0.10),
             Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.21),
             Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
         };
@@ -371,14 +371,17 @@ pub fn list<'a>(
         Theme::PlayStation => crate::ps::palette(),
     };
     let layout = Layout::for_theme(theme);
+    let own = theme == Theme::Own;
+    let (left, width) = if own { (42.0, 1050.0) } else { (60.0, 1320.0) };
     let age = (st.motion.clock - st.motion.changed_at).max(0.0);
     let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
     if !settled {
         if tab_changed && age < 0.28 {
+            let _font = own.then(crate::text::own_font);
             let mut strip = c.background_strip(
                 0,
                 (layout.tabs * s) as usize,
-                ((985.0 * s).ceil() as usize).min(c.w),
+                if own { c.w } else { ((985.0 * s).ceil() as usize).min(c.w) },
                 (38.0 * s).ceil() as usize,
             );
             let all = pack.all_ids(p.items.keys().copied());
@@ -389,15 +392,28 @@ pub fn list<'a>(
                 all.len(),
                 p.unlocked_among(&all),
                 st,
-                60.0 * s,
+                left * s,
                 0.0,
-                1320.0 * s,
+                width * s,
                 theme_style(theme),
                 s * layout.scale,
             );
             c.patch_region(&strip, 0, (layout.tabs * s) as usize);
         }
-        if tab_changed || st.motion.from_page != st.page || st.motion.clock < 0.30 {
+        if own {
+            use crate::ui::Filter;
+            if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
+                // Animate a whole row together, including the history strip.
+                let times = (0..crate::ui::PER_COLUMN)
+                    .map(|row| ease((age - row as f32 * 0.017) / 0.26))
+                    .collect();
+                c.animate_rows(left * s, layout.body * s, width * s, 76.0 * s,
+                    84.0 * s, 0.0, 1, times);
+            } else if tab_changed || st.motion.clock < 0.30 {
+                c.animate_rows(left * s, layout.body * s, width * s, 670.0 * s,
+                    680.0 * s, 0.0, 1, vec![ease(age / 0.26)]);
+            }
+        } else if tab_changed || st.motion.from_page != st.page || st.motion.clock < 0.30 {
             c.animate_rows(
                 32.0 * s,
                 layout.body * s,
@@ -413,7 +429,7 @@ pub fn list<'a>(
             && age < 0.2
         {
             let (x, y, w, h) = match theme {
-                Theme::Own => (48.0, 681.0, 1344.0, 69.0),
+                Theme::Own => unreachable!(),
                 Theme::Xbox => (48.0, 340.0, 340.0, 406.0),
                 Theme::PlayStation => (960.0, 170.0, 432.0, 576.0),
             };
@@ -432,9 +448,9 @@ pub fn list<'a>(
             progress_patch(
                 &mut c,
                 &pal,
-                60.0 * s,
-                (layout.body + 8.0 + 96.0 * layout.scale) * s,
-                1320.0 * s,
+                left * s,
+                (layout.settings_y + 96.0 * layout.scale) * s,
+                width * s,
                 layout.bar * layout.scale * s,
                 st.hundred.percent.unwrap_or(0.0) / 100.0 * ease(age / 0.38),
             );
@@ -448,8 +464,8 @@ pub fn list<'a>(
         let highlight = selection_surface(layout.settings_w * s, s * layout.scale, &pal);
         c.patch_over(
             &highlight,
-            ((1440.0 - layout.settings_w) * 0.5 * s) as usize,
-            ((172.0 + sel * SETTING_STEP * layout.scale) * s) as usize,
+            ((if own { 1134.0 } else { 1440.0 } - layout.settings_w) * 0.5 * s) as usize,
+            ((layout.settings_y + sel * setting_step(&pal) * layout.scale) * s) as usize,
         );
     }
     c.finish_patches();
@@ -486,13 +502,14 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 return c.clone();
             }
         }
+        let height = (setting_step(pal) - 3.0) * s;
         let mut highlight =
-            Canvas::new(width.ceil() as usize, (SETTING_HEIGHT * s).ceil() as usize);
+            Canvas::new(width.ceil() as usize, (height).ceil() as usize);
         highlight.rrect(
             0.0,
             0.0,
             width,
-            SETTING_HEIGHT * s,
+            height,
             pal.round * s,
             Paint::Linear(pal.pick, pal.pick.a(0.025), 0.0, 0.0, width, 0.0),
         );
@@ -501,7 +518,7 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
             0.0,
             0.0,
             width,
-            SETTING_HEIGHT * s,
+            height,
             pal.round * s,
             if strong { 2.0 * s } else { 1.4 * s },
             Paint::Linear(
@@ -510,7 +527,7 @@ fn selection_surface(width: f32, s: f32, pal: &Palette) -> Canvas {
                 0.0,
                 0.0,
                 0.0,
-                SETTING_HEIGHT * s,
+                height,
             ),
         );
         if !strong {
@@ -734,6 +751,13 @@ pub fn footer(
         ]
     } else if st.filter == crate::ui::Filter::Hundred {
         vec![(tabs, w.hint_filter), (close, w.hint_close)]
+    } else if pal.accent == crate::ui::palette().accent {
+        let pages = if pad {
+            vec![Press::Dpad(input::LEFT | input::RIGHT)]
+        } else {
+            vec![Press::Key("PgUp"), Press::Key("PgDn")]
+        };
+        vec![(pages, w.hint_pages), (tabs, w.hint_filter), (close, w.hint_close)]
     } else {
         let arrows = if pad {
             vec![Press::Dpad(
@@ -786,8 +810,9 @@ pub fn footer(
 }
 
 // Leave the bottom 58 units free for confirmation and key capture messages.
-const SETTING_STEP: f32 = 39.0;
-const SETTING_HEIGHT: f32 = SETTING_STEP - 3.0;
+fn setting_step(pal: &Palette) -> f32 {
+    if pal.accent == crate::ui::palette().accent { 47.0 } else { 39.0 }
+}
 
 /// One line of the settings page.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -865,8 +890,8 @@ fn settings_draw(
     clock: f32,
     s: f32,
 ) {
-    let rh = SETTING_HEIGHT * s;
-    let gap = (SETTING_STEP - SETTING_HEIGHT) * s;
+    let rh = (setting_step(pal) - 3.0) * s;
+    let gap = 3.0 * s;
     let col = w * 0.52;
     let sy = y + sel * (rh + gap);
     // Cached frames defer the moving highlight until after the content surface is drawn.
@@ -1095,6 +1120,16 @@ pub fn trophy_paint(c: &mut Canvas, cx: f32, cy: f32, r: f32, fg: Paint, bg: Rgb
     }
 }
 
+/// Fit the whole panel, including the shadow, inside the game window.
+pub fn list_scale(theme: Theme, width: f32, height: f32, scale: f32) -> f32 {
+    let (w, h, share) = match theme {
+        Theme::Own => (1134.0, 934.0, 934.0 / 1080.0),
+        Theme::Xbox | Theme::PlayStation => (1440.0, 810.0, 1.0),
+    };
+    let fit = (height / h).min(width / w);
+    (fit * share * scale.min(1.0)).min(2.0)
+}
+
 /// Achievements on one page of the list in `theme`.
 pub fn per_page(theme: Theme) -> usize {
     match theme {
@@ -1180,15 +1215,16 @@ pub fn tabs(
         .into_iter()
         .map(|(f, n, k)| (f, k.map_or(n.to_string(), |k| format!("{n}  {k}"))))
         .collect();
-    let w = w.min(920.0 * s);
-    let weight = if style == 0 { 400 } else { 600 };
+    let w = if style == 0 { w } else { w.min(920.0 * s) };
+    let size = if style == 0 { 15.0 } else { 18.0 };
+    let weight = 600;
     let natural: f32 = labels
         .iter()
-        .map(|(_, t)| crate::text::width(t, 18.0 * s, weight) + 30.0 * s)
+        .map(|(_, t)| crate::text::width(t, size * s, weight) + 30.0 * s)
         .sum::<f32>()
         + 40.0 * s;
     let ratio = (w / natural).min(1.0);
-    let fs = 18.0 * s * ratio;
+    let fs = size * s * ratio;
     let mut positions = Vec::new();
     let mut tx = x;
     for (_, t) in &labels {
@@ -1212,8 +1248,21 @@ pub fn tabs(
     if style == 1 {
         c.rrect(ix, y + 34.0 * s, iw, 4.0 * s, 2.0 * s, pal.accent);
     } else if style == 0 {
-        c.rrect(ix, y, iw, 34.0 * s, 5.0 * s, pal.accent.a(0.10));
-        c.rrect(ix, y + 32.0 * s, iw, 2.0 * s, s, pal.accent);
+        c.rrect(
+            ix,
+            y,
+            iw,
+            34.0 * s,
+            17.0 * s,
+            Paint::Linear(
+                pal.accent,
+                pal.accent.mix(pal.on_accent, 0.15),
+                ix,
+                y,
+                ix,
+                y + 34.0 * s,
+            ),
+        );
     } else {
         c.rrect(ix, y, iw, 34.0 * s, 17.0 * s, pal.accent);
     }
@@ -1225,13 +1274,10 @@ pub fn tabs(
         } else {
             0.0
         };
-        let col = if style == 0 {
-            if i == cur {
-                pal.accent
-            } else {
-                pal.sub
-            }
-        } else if style == 1 {
+        if style == 0 && i != cur {
+            c.rrect_line(tx, y, tw, 34.0 * s, 17.0 * s, s, pal.line);
+        }
+        let col = if style == 1 {
             if i == cur {
                 pal.text
             } else {
@@ -1278,11 +1324,7 @@ pub fn hundred_body<'a>(
         y + 30.0 * s,
         w * 0.5,
         60.0 * s,
-        if theme == Theme::Own {
-            36.0 * s
-        } else {
-            46.0 * s
-        },
+        46.0 * s,
         700,
         pal.text,
         Align::Left,
@@ -1294,50 +1336,55 @@ pub fn hundred_body<'a>(
     } else {
         hw.no_save.to_string()
     };
-    let time = v.time;
-    let words = crate::i18n::time_words(lang);
-    let values = [time.total, time.jason, time.lucia, time.together];
-    let count = values.iter().flatten().count();
-    let width = w * 0.70 / count.max(1) as f32;
-    let mut left = x + w * 0.30;
-    for (label, ms) in words.labels.into_iter().zip(values) {
-        let Some(ms) = ms else { continue };
-        c.rrect(left, y + 29.0 * s, s, 50.0 * s, 0.0, pal.line);
+    let own = theme == Theme::Own;
+    if own {
+        c.text(&sub, x + w * 0.3, y + 30.0 * s, w * 0.7, 60.0 * s, 14.0 * s, 400, pal.sub, Align::Right);
+    } else {
+        let time = v.time;
+        let words = crate::i18n::time_words(lang);
+        let values = [time.total, time.jason, time.lucia, time.together];
+        let count = values.iter().flatten().count();
+        let width = w * 0.70 / count.max(1) as f32;
+        let mut left = x + w * 0.30;
+        for (label, ms) in words.labels.into_iter().zip(values) {
+            let Some(ms) = ms else { continue };
+            c.rrect(left, y + 29.0 * s, s, 50.0 * s, 0.0, pal.line);
+            c.text(
+                label,
+                left,
+                y + 24.0 * s,
+                width,
+                26.0 * s,
+                15.0 * s,
+                400,
+                pal.sub,
+                Align::Center,
+            );
+            c.text(
+                &words.duration(ms),
+                left,
+                y + 48.0 * s,
+                width,
+                36.0 * s,
+                21.0 * s,
+                700,
+                pal.text,
+                Align::Center,
+            );
+            left += width;
+        }
         c.text(
-            label,
-            left,
-            y + 24.0 * s,
-            width,
-            26.0 * s,
-            15.0 * s,
+            &sub,
+            x + w * 0.31,
+            y,
+            w * 0.69,
+            22.0 * s,
+            14.0 * s,
             400,
             pal.sub,
-            Align::Center,
+            Align::Right,
         );
-        c.text(
-            &words.duration(ms),
-            left,
-            y + 48.0 * s,
-            width,
-            36.0 * s,
-            21.0 * s,
-            700,
-            pal.text,
-            Align::Center,
-        );
-        left += width;
     }
-    c.text(
-        &sub,
-        x + w * 0.31,
-        y,
-        w * 0.69,
-        22.0 * s,
-        14.0 * s,
-        400,
-        pal.sub,
-        Align::Right,
-    );
     let by = y + 96.0 * s;
     let bar = Layout::for_theme(theme).bar * s;
     c.rrect(x, by, w, bar, bar * 0.5, pal.chip);
@@ -1356,10 +1403,16 @@ pub fn hundred_body<'a>(
     let foot = y + h - 42.0 * s;
     let gap = 14.0 * s;
     let cw = (w - gap * 2.0) / 3.0;
+    let common_height = if own {
+        let most = (0..3u8)
+            .map(|g| v.goals.iter().filter(|x| x.group == g).count())
+            .max().unwrap_or(1).max(1);
+        Some(((foot - top - 64.0 * s) / most as f32).min(32.0 * s))
+    } else { None };
     for group in 0..3u8 {
         let gx = x + group as f32 * (cw + gap);
         let lines: Vec<_> = v.goals.iter().filter(|g| g.group == group).collect();
-        let rh = ((foot - top - 56.0 * s) / lines.len().max(1) as f32).min(32.0 * s);
+        let rh = common_height.unwrap_or_else(|| ((foot - top - 56.0 * s) / lines.len().max(1) as f32).min(32.0 * s));
         let share: u32 = lines.iter().map(|g| g.weight as u32).sum();
         let done_count = lines
             .iter()
@@ -1442,7 +1495,7 @@ pub fn hundred_body<'a>(
                 ),
                 None => format!("? / {}", num(g.need)),
             };
-            let fs = (rh * 0.73).min(15.0 * s);
+            let fs = if own { (rh * 0.57).min(14.0 * s) } else { (rh * 0.73).min(15.0 * s) };
             let cwid = crate::text::width(&count, fs, 600) + 6.0 * s;
             let col = if done {
                 pal.accent
@@ -1540,6 +1593,7 @@ struct Layout {
     body: f32,
     scale: f32,
     settings_w: f32,
+    settings_y: f32,
     bar: f32,
 }
 
@@ -1547,11 +1601,12 @@ impl Layout {
     fn for_theme(theme: Theme) -> Self {
         if theme == Theme::Own {
             Self {
-                tabs: 72.0,
-                body: 110.0,
-                scale: 0.9,
-                settings_w: 990.0,
-                bar: 4.0,
+                tabs: 130.0,
+                body: 174.0,
+                scale: 1.0,
+                settings_w: 1050.0,
+                settings_y: 174.0,
+                bar: 8.0,
             }
         } else {
             Self {
@@ -1559,6 +1614,7 @@ impl Layout {
                 body: 164.0,
                 scale: 1.0,
                 settings_w: 1130.0,
+                settings_y: 172.0,
                 bar: 8.0,
             }
         }

@@ -715,13 +715,17 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 }
             } else {
                 let count = ui::visible(&progress, &pack, st.filter).len();
-                let across = cfg.theme == Theme::Own;
                 let dx = right as isize - left as isize;
                 let dy = (pressed(8) || down(DOWN)) as isize - (pressed(6) || down(UP)) as isize;
                 let pg = pressed(3) as isize - pressed(2) as isize;
                 let per = skin::per_page(cfg.theme);
-                let delta = if across { dx + dy * ui::COLUMNS as isize } else { dy };
-                let pages = if across { pg } else { pg + dx };
+                let (count, delta) = if cfg.theme == Theme::Own {
+                    let got = progress.items.values().filter(|e| e.unlocked()).count();
+                    (count + ui::history_slots(st.filter, got), 0)
+                } else {
+                    (count, dy)
+                };
+                let pages = pg + dx;
                 let (page, cursor) = ui::navigate(st.page, st.cursor, count, per, delta, pages);
                 dirty |= (st.page, st.cursor) != (page, cursor);
                 (st.page, st.cursor) = (page, cursor);
@@ -790,9 +794,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     }
                 }
                 let chh = (r.bottom - r.top) as f32;
-                let fit = (chh / 810.0).min((r.right - r.left) as f32 / 1440.0);
-                // the list takes about 60% of the screen, the game stays visible around it
-                let s = (fit * 0.6 * cfg.scale.min(1.0)).min(2.0);
+                let s = skin::list_scale(cfg.theme, (r.right - r.left) as f32, chh, cfg.scale);
                 st.settings = settings::view(&cfg, lang, sel, &note, st.device == Device::PlayStation);
                 // icons first: the drawing borrows them
                 for id in pack.all_ids(progress.items.keys().copied()) {
