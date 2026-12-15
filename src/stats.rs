@@ -54,8 +54,17 @@ fn blocks(m: &[u8], base: u64) -> Vec<Block> {
             if size >= 8 {
                 // the big name tables carry something else there: read them up to TABLE_MAX
                 let fits = data + size <= m.len();
-                let n = if fits { (size - 8) / 4 } else { TABLE_MAX.min((m.len() - data) / 4) };
-                out.push(Block { off, data, size: fits.then_some(size), n });
+                let n = if fits {
+                    (size - 8) / 4
+                } else {
+                    TABLE_MAX.min((m.len() - data) / 4)
+                };
+                out.push(Block {
+                    off,
+                    data,
+                    size: fits.then_some(size),
+                    n,
+                });
             }
         }
         off += 16;
@@ -72,19 +81,31 @@ fn entry(m: &[u8], b: &Block, i: usize) -> u32 {
 fn groups(bs: &[Block], wide: bool) -> impl Iterator<Item = [&Block; 4]> {
     bs.iter().enumerate().filter_map(move |(i, first)| {
         let size = first.size?;
-        if first.n == 0 || (size - 8) % 4 != 0 { return None; }
+        if first.n == 0 || (size - 8) % 4 != 0 {
+            return None;
+        }
         let mut run = [first; 4];
         let mut pos = 1;
         for b in &bs[i + 1..] {
-            if b.off > run[pos - 1].data + size + 0x80 { break; }
+            if b.off > run[pos - 1].data + size + 0x80 {
+                break;
+            }
             if pos == 3 && wide {
                 // Only accept an adjacent value buffer, never a later heap region.
-                if b.off < run[2].data + first.n * 4 { continue; }
-                if b.size.is_none() || !(2 * first.n.max(2) - 2..=3 * first.n).contains(&b.n) { return None; }
-            } else if b.size != Some(size) { continue; }
+                if b.off < run[2].data + first.n * 4 {
+                    continue;
+                }
+                if b.size.is_none() || !(2 * first.n.max(2) - 2..=3 * first.n).contains(&b.n) {
+                    return None;
+                }
+            } else if b.size != Some(size) {
+                continue;
+            }
             run[pos] = b;
             pos += 1;
-            if pos == 4 { return Some(run); }
+            if pos == 4 {
+                return Some(run);
+            }
         }
         None
     })
@@ -98,9 +119,13 @@ fn playing_time(m: &[u8], bs: &[Block], quals: &Block, index: usize) -> PlayTime
         let mut count = 0;
         // Each column can end in alignment padding (one fewer i64 in some heaps).
         for r in 0..name.n.min(value.n / 2) {
-            if entry(m, name, r) as usize != index { continue; }
+            if entry(m, name, r) as usize != index {
+                continue;
+            }
             let q = entry(m, qual, r) as usize;
-            if q >= quals.n || entry(m, quals, q) != 0 { continue; }
+            if q >= quals.n || entry(m, quals, q) != 0 {
+                continue;
+            }
             let slot = match entry(m, owner, r) {
                 0 => &mut times.total,
                 2 => &mut times.jason,
@@ -133,10 +158,16 @@ pub fn shares(m: &[u8], base: u64, known: &[u32]) -> Option<HashMap<u32, f32>> {
 pub fn snapshot(m: &[u8], base: u64, known: &[u32]) -> Option<Snapshot> {
     let bs = blocks(m, base);
     let table = |b: &Block| 0..b.n.min(TABLE_MAX);
-    let quals = bs.iter().max_by_key(|b| table(b).filter(|i| known.contains(&entry(m, b, *i))).count())?;
+    let quals = bs.iter().max_by_key(|b| {
+        table(b)
+            .filter(|i| known.contains(&entry(m, b, *i)))
+            .count()
+    })?;
     let mut best: Option<Snapshot> = None;
     for names in &bs {
-        let Some(base_idx) = table(names).find(|i| entry(m, names, *i) == TOTAL_PROGRESS) else { continue };
+        let Some(base_idx) = table(names).find(|i| entry(m, names, *i) == TOTAL_PROGRESS) else {
+            continue;
+        };
         for [name, qual, owner, value] in groups(&bs, false) {
             let mut found = HashMap::new();
             for r in 0..name.n {
@@ -148,10 +179,17 @@ pub fn snapshot(m: &[u8], base: u64, known: &[u32]) -> Option<Snapshot> {
                     }
                 }
             }
-            if found.keys().filter(|q| known.contains(q)).count() >= known.len() / 2 && best.as_ref().is_none_or(|b| found.len() > b.shares.len()) {
-                let time = table(names).find(|i| entry(m, names, *i) == PLAYING_TIME)
-                    .map(|idx| playing_time(m, &bs, quals, idx)).unwrap_or_default();
-                best = Some(Snapshot { shares: found, time });
+            if found.keys().filter(|q| known.contains(q)).count() >= known.len() / 2
+                && best.as_ref().is_none_or(|b| found.len() > b.shares.len())
+            {
+                let time = table(names)
+                    .find(|i| entry(m, names, *i) == PLAYING_TIME)
+                    .map(|idx| playing_time(m, &bs, quals, idx))
+                    .unwrap_or_default();
+                best = Some(Snapshot {
+                    shares: found,
+                    time,
+                });
             }
         }
     }
@@ -175,8 +213,15 @@ pub mod live {
         let mut out = vec![];
         let mut m = crate::win::MEMORY_BASIC_INFORMATION::default();
         let mut a = 0x10000usize;
-        while unsafe { crate::win::VirtualQuery(a as *const _, &mut m, std::mem::size_of_val(&m)) } != 0 && m.region_size > 0 {
-            if m.state == 0x1000 && m.kind == 0x20000 && m.protect == 4 && (1 << 20..=128 << 20).contains(&m.region_size) {
+        while unsafe { crate::win::VirtualQuery(a as *const _, &mut m, std::mem::size_of_val(&m)) }
+            != 0
+            && m.region_size > 0
+        {
+            if m.state == 0x1000
+                && m.kind == 0x20000
+                && m.protect == 4
+                && (1 << 20..=128 << 20).contains(&m.region_size)
+            {
                 out.push((m.base, m.region_size));
             }
             a = m.base + m.region_size;
@@ -190,7 +235,9 @@ pub mod live {
         all.sort_by_key(|r| r.0 != last);
         let needle = TOTAL_PROGRESS.to_le_bytes();
         for (base, size) in all {
-            let Some(m) = crate::win::read_memory(base, size) else { continue };
+            let Some(m) = crate::win::read_memory(base, size) else {
+                continue;
+            };
             if !m.as_chunks::<4>().0.contains(&needle) {
                 continue;
             }
@@ -244,22 +291,37 @@ mod tests {
         let stunts = 0x0a1a_8fe7;
         put(&mut m, base, 0x100, &[0, TOTAL_PROGRESS, PLAYING_TIME]);
         put(&mut m, base, 0x200, &[0, stunts, 0x1c85_7fcb]);
-        put(&mut m, base, 0x300, &[1,1]);
-        put(&mut m, base, 0x320, &[0,1]);
-        put(&mut m, base, 0x340, &[0,0]);
-        put(&mut m, base, 0x360, &[100f32.to_bits(),2f32.to_bits()]);
+        put(&mut m, base, 0x300, &[1, 1]);
+        put(&mut m, base, 0x320, &[0, 1]);
+        put(&mut m, base, 0x340, &[0, 0]);
+        put(&mut m, base, 0x360, &[100f32.to_bits(), 2f32.to_bits()]);
         // full-SARC0001, including a second owner 0 with a different qualifier.
-        put(&mut m, base, 0x500, &[2,2,2,2,2,2]);
-        put(&mut m, base, 0x530, &[0,0,0,0,2,0]);
-        put(&mut m, base, 0x560, &[2,0,25,1,0,238]);
-        put(&mut m, base, 0x590, &[202053835,0,310306611,0,1881382,0,108128804,0,1040240,0,71288236,0,0,0]);
-        let read = |m: &[u8]| snapshot(m,base,&[stunts]).unwrap();
+        put(&mut m, base, 0x500, &[2, 2, 2, 2, 2, 2]);
+        put(&mut m, base, 0x530, &[0, 0, 0, 0, 2, 0]);
+        put(&mut m, base, 0x560, &[2, 0, 25, 1, 0, 238]);
+        put(
+            &mut m,
+            base,
+            0x590,
+            &[
+                202053835, 0, 310306611, 0, 1881382, 0, 108128804, 0, 1040240, 0, 71288236, 0, 0, 0,
+            ],
+        );
+        let read = |m: &[u8]| snapshot(m, base, &[stunts]).unwrap();
         let s = read(&m);
-        assert_eq!(s.shares[&0],100.0);
-        assert_eq!(s.time, PlayTime {total:Some(310306611),jason:Some(202053835),lucia:Some(108128804),together:Some(71288236)});
+        assert_eq!(s.shares[&0], 100.0);
+        assert_eq!(
+            s.time,
+            PlayTime {
+                total: Some(310306611),
+                jason: Some(202053835),
+                lucia: Some(108128804),
+                together: Some(71288236)
+            }
+        );
         m[0x5ac] = 1;
         m[0x5a7] = 0xff;
-        assert_eq!(read(&m).time.total, Some(310306611 + (1u64<<32)));
+        assert_eq!(read(&m).time.total, Some(310306611 + (1u64 << 32)));
         assert_eq!(read(&m).time.jason, None);
         assert_eq!(read(&m[..0x5c0]).time, PlayTime::default());
     }
@@ -269,7 +331,12 @@ mod tests {
         let base = 0x2_5500_0000u64;
         let (stunts, animals, other) = (0x0a1a_8fe7u32, 0xe759_c3f0u32, 0x1234_5678u32);
         let mut m = vec![];
-        put(&mut m, base, 0x100, &[0xdead_beef, TOTAL_PROGRESS, 0x1111_1111]);
+        put(
+            &mut m,
+            base,
+            0x100,
+            &[0xdead_beef, TOTAL_PROGRESS, 0x1111_1111],
+        );
         put(&mut m, base, 0x200, &[0, stunts, animals, other]);
         // rows: (total, stunts, Lucia), (total, stunts, all), (other stat, animals, all), (total, animals, all)
         let rows = 4;
@@ -278,7 +345,17 @@ mod tests {
         put(&mut m, base, col, &[1, 1, 2, 1]);
         put(&mut m, base, col + stride, &[1, 1, 2, 2]);
         put(&mut m, base, col + 2 * stride, &[1, 0, 0, 0]);
-        put(&mut m, base, col + 3 * stride, &[9.0f32.to_bits(), 2.0f32.to_bits(), 50.0f32.to_bits(), 8.0f32.to_bits()]);
+        put(
+            &mut m,
+            base,
+            col + 3 * stride,
+            &[
+                9.0f32.to_bits(),
+                2.0f32.to_bits(),
+                50.0f32.to_bits(),
+                8.0f32.to_bits(),
+            ],
+        );
         let s = shares(&m, base, &[stunts, animals]).unwrap();
         assert_eq!(s.get(&stunts), Some(&2.0));
         assert_eq!(s.get(&animals), Some(&8.0));

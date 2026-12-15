@@ -139,20 +139,28 @@ fn rrect_sd(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
 /// x86-64, including low-end machines. Other targets use the scalar path.
 #[inline]
 fn pack_line(dst: &mut [u32], src: &[[f32; 4]], alpha: f32) {
-    for (d, p) in dst.iter_mut().zip(src) {
-        #[cfg(target_arch = "x86_64")]
-        {
-            use std::arch::x86_64::*;
-            // SAFETY: p contains exactly four contiguous f32s. No alignment required.
+    // Convert four neighbouring pixels together to amortize the packing operations.
+    #[cfg(target_arch = "x86_64")]
+    let (dst, src) = {
+        use std::arch::x86_64::*;
+        let n = dst.len().min(src.len()) / 4 * 4;
+        for (d, pixels) in dst[..n].chunks_exact_mut(4).zip(src[..n].chunks_exact(4)) {
+            // SAFETY: each input holds four f32s, the output holds four u32s.
+            // Both loads and the store permit unaligned addresses.
             unsafe {
-                let v = _mm_mul_ps(_mm_loadu_ps(p.as_ptr()), _mm_set1_ps(alpha));
-                let v = _mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(255.0)), _mm_set1_ps(0.5));
-                let channels = _mm_cvttps_epi32(_mm_shuffle_ps::<0xc6>(v, v));
-                let words = _mm_packs_epi32(channels, channels);
-                *d = _mm_cvtsi128_si32(_mm_packus_epi16(words, words)) as u32;
+                let convert = |pixel: &[f32; 4]| {
+                    let v = _mm_mul_ps(_mm_loadu_ps(pixel.as_ptr()), _mm_set1_ps(alpha));
+                    let v = _mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(255.0)), _mm_set1_ps(0.5));
+                    _mm_cvttps_epi32(_mm_shuffle_ps::<0xc6>(v, v))
+                };
+                let a = _mm_packs_epi32(convert(&pixels[0]), convert(&pixels[1]));
+                let b = _mm_packs_epi32(convert(&pixels[2]), convert(&pixels[3]));
+                _mm_storeu_si128(d.as_mut_ptr().cast(), _mm_packus_epi16(a, b));
             }
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        (&mut dst[n..], &src[n..])
+    };
+    for (d, p) in dst.iter_mut().zip(src) {
         {
             let q = |v: f32| (v * alpha * 255.0 + 0.5) as u32;
             *d = q(p[3]) << 24 | q(p[0]) << 16 | q(p[1]) << 8 | q(p[2]);
@@ -696,7 +704,12 @@ impl Canvas {
                 );
                 if dim {
                     let l = (0.3 * col.0 + 0.59 * col.1 + 0.11 * col.2) * 0.65;
-                    col = Rgba(l*0.93 + col.0*0.09, l*0.97 + col.1*0.09, l*1.10 + col.2*0.09, col.3);
+                    col = Rgba(
+                        l * 0.93 + col.0 * 0.09,
+                        l * 0.97 + col.1 * 0.09,
+                        l * 1.10 + col.2 * 0.09,
+                        col.3,
+                    );
                 }
                 let (px, py) = (x0 + tx as f32 + 0.5, y0 + ty as f32 + 0.5);
                 let k = (0.5 - rrect_sd(px, py, x0, y0, n as f32, n as f32, r)).clamp(0.0, 1.0);
@@ -776,6 +789,15 @@ impl Canvas {
                 .patches
                 .get(cursor)
                 .is_some_and(|p| p.0 < start + self.w);
+            if !patched
+                && self.rows.as_ref().is_none_or(|r| {
+                    (y as f32) < r.y - 1.0
+                        || y as f32 >= r.y - 1.0 + r.step * r.times.len().div_ceil(r.cols) as f32
+                })
+            {
+                pack_line(dst, src, alpha);
+                continue;
+            }
             let mut sample = |row: usize, buf: &mut [[f32; 4]]| {
                 let i = row * self.w;
                 buf.copy_from_slice(&self.px[i..i + self.w]);
@@ -1054,183 +1076,299 @@ thread_local! {
 impl Canvas {
     pub fn scene(theme: crate::config::Theme, s: f32) -> Self {
         use crate::config::Theme;
-        let (w,h) = ((1440.0*s).round().max(1.0) as usize,(810.0*s).round().max(1.0) as usize);
+        let (w, h) = (
+            (1440.0 * s).round().max(1.0) as usize,
+            (810.0 * s).round().max(1.0) as usize,
+        );
         SCENE.with(|cache| {
             let mut cache = cache.borrow_mut();
-            if let Some((key,c)) = &*cache {
-                if *key == theme && (c.w,c.h)==(w,h) {return c.clone();}
-            }
-            let mut c = Canvas::new(w,h);
-            let pixels = std::sync::Arc::make_mut(&mut c.px);
-            for (j,row) in pixels.chunks_mut(w).enumerate() {
-                let y = j as f32/s;
-                let v = (y-405.0)/405.0;
-                for (i,p) in row.iter_mut().enumerate() {
-                    let x = i as f32/s;
-                    let u = (x-720.0)/720.0;
-                    let edge = (u*u + v*v)*0.5;
-                    let base = match theme {
-                        Theme::Own => {
-                            let t = ((x-850.0)/610.0).powi(2);
-                            let k = (1.0-t).max(0.0).sqrt();
-                            let sky = Rgba::hex(0x9136ec).mix(Rgba::hex(0xff398e),(y/94.0).min(1.0))
-                                .mix(Rgba::hex(0xff9939),((y-78.0)/62.0).clamp(0.0,1.0));
-                            let water = Rgba::hex(0x44105e).mix(Rgba::hex(0x004f63),(u*0.7+v*0.5+0.15).clamp(0.0,1.0));
-                            water.mix(sky,k*k*((180.0-y)/58.0).clamp(0.0,1.0))
-                        }
-                        Theme::Xbox => Rgba::hex(0x222222).mix(Rgba::hex(0x121312), (y/820.0).min(1.0)),
-                        Theme::PlayStation => {
-                            let beam=(1.0-(v+0.7*u+0.7).abs()*0.64).max(0.0);
-                            Rgba::hex(0x0a0f18).mix(Rgba::hex(0x405269),beam*beam)
-                        }
-                    };
-                    let alpha = 0.91 + 0.085*edge;
-                    let k = (1.0 - 0.65*edge)*alpha;
-                    *p = [base.0*k,base.1*k,base.2*k,alpha];
+            if let Some((key, c)) = &*cache {
+                if *key == theme && (c.w, c.h) == (w, h) {
+                    return c.clone();
                 }
             }
-            if theme == Theme::Own { c.coast(s); }
-            *cache = Some((theme,c.clone()));
+            let mut c = Canvas::new(w, h);
+            let pixels = std::sync::Arc::make_mut(&mut c.px);
+            for (j, row) in pixels.chunks_mut(w).enumerate() {
+                let y = j as f32 / s;
+                let v = (y - 405.0) / 405.0;
+                for (i, p) in row.iter_mut().enumerate() {
+                    let x = i as f32 / s;
+                    let u = (x - 720.0) / 720.0;
+                    let edge = (u * u + v * v) * 0.5;
+                    let base = match theme {
+                        Theme::Own => {
+                            let t = ((x - 850.0) / 610.0).powi(2);
+                            let k = (1.0 - t).max(0.0).sqrt();
+                            let sky = Rgba::hex(0x9136ec)
+                                .mix(Rgba::hex(0xff398e), (y / 94.0).min(1.0))
+                                .mix(Rgba::hex(0xff9939), ((y - 78.0) / 62.0).clamp(0.0, 1.0));
+                            let water = Rgba::hex(0x44105e).mix(
+                                Rgba::hex(0x004f63),
+                                (u * 0.7 + v * 0.5 + 0.15).clamp(0.0, 1.0),
+                            );
+                            water.mix(sky, k * k * ((180.0 - y) / 58.0).clamp(0.0, 1.0))
+                        }
+                        Theme::Xbox => {
+                            Rgba::hex(0x222222).mix(Rgba::hex(0x121312), (y / 820.0).min(1.0))
+                        }
+                        Theme::PlayStation => {
+                            let beam = (1.0 - (v + 0.7 * u + 0.7).abs() * 0.64).max(0.0);
+                            Rgba::hex(0x0a0f18).mix(Rgba::hex(0x405269), beam * beam)
+                        }
+                    };
+                    let alpha = 0.91 + 0.085 * edge;
+                    let k = (1.0 - 0.65 * edge) * alpha;
+                    *p = [base.0 * k, base.1 * k, base.2 * k, alpha];
+                }
+            }
+            if theme == Theme::Own {
+                c.coast(s);
+            }
+            *cache = Some((theme, c.clone()));
             c
         })
     }
 
-    fn coast(&mut self,s:f32) {
-        let ink=Rgba::hex(0x180f30);
-        let sun=Paint::Linear(Rgba::hex(0xfff6ae),Rgba::hex(0xff784a),0.0,20.0*s,0.0,133.0*s);
-        self.fill(767.0*s,14.0*s,895.0*s,142.0*s,sun,|x,y|{
-            let dy=y/s-78.0;
-            let d=62.0-((x/s-831.0).powi(2)+dy*dy).sqrt();
-            if dy>0.0 && dy%10.0 < dy*0.085 {0.0} else {0.5+d*s}
+    fn coast(&mut self, s: f32) {
+        let ink = Rgba::hex(0x180f30);
+        let sun = Paint::Linear(
+            Rgba::hex(0xfff6ae),
+            Rgba::hex(0xff784a),
+            0.0,
+            20.0 * s,
+            0.0,
+            133.0 * s,
+        );
+        self.fill(767.0 * s, 14.0 * s, 895.0 * s, 142.0 * s, sun, |x, y| {
+            let dy = y / s - 78.0;
+            let d = 62.0 - ((x / s - 831.0).powi(2) + dy * dy).sqrt();
+            if dy > 0.0 && dy % 10.0 < dy * 0.085 {
+                0.0
+            } else {
+                0.5 + d * s
+            }
         });
         // Art deco stepped roofs, antennas and lit windows.
         for layer in 0..2 {
-            let mut x=547;
-            let mut i=layer*45;
-            while x<1115 {
-                let w=14+i*13%24;
-                let top=129-(i*29%51) + layer*23;
-                let k=if layer==0 {ink.a(0.54)} else {ink};
-                let (a,b,d)=(x as f32*s,top as f32*s,w as f32*s);
-                self.rrect(a,b,d,(164-top) as f32*s,0.0,k);
-                self.rrect(a+d*0.2,b-6.0*s,d*0.6,6.0*s,0.0,k);
-                if i%3==0 {self.line(a+d*0.5,b-19.0*s,a+d*0.5,b-6.0*s,s,k);}
-                for j in 0..3 {
-                    if (i+j)%3!=0 {self.rrect(a+3.0*s,b+(j*5+4) as f32*s,d*0.36,s,0.0,Rgba::hex(0xffac70).a(0.68));}
+            let mut x = 555;
+            let mut i = layer * 45;
+            while x < 1115 {
+                let w = 14 + i * 13 % 24;
+                let top = 129 - (i * 29 % 51) + layer * 23;
+                let k = if layer == 0 { ink.a(0.54) } else { ink };
+                let (a, b, d) = (x as f32 * s, top as f32 * s, w as f32 * s);
+                self.rrect(a, b, d, (164 - top) as f32 * s, 0.0, k);
+                self.rrect(a + d * 0.2, b - 6.0 * s, d * 0.6, 6.0 * s, 0.0, k);
+                if i % 3 == 0 {
+                    self.line(a + d * 0.5, b - 19.0 * s, a + d * 0.5, b - 6.0 * s, s, k);
                 }
-                x+=w+2;i+=1;
+                for j in 0..3 {
+                    if (i + j) % 3 != 0 {
+                        self.rrect(
+                            a + 3.0 * s,
+                            b + (j * 5 + 4) as f32 * s,
+                            d * 0.36,
+                            s,
+                            0.0,
+                            Rgba::hex(0xffac70).a(0.68),
+                        );
+                    }
+                }
+                x += w + 2;
+                i += 1;
             }
         }
-        
-        for (x,y,h,lean) in [(641.0,48.0,114.0,1.0),(712.0,82.0,82.0,-1.0),(1006.0,36.0,127.0,-1.0),(945.0,82.0,80.0,1.0)] {
-            self.palm(x*s,y*s,h*s,lean,ink);
+
+        for (x, y, h, lean) in [
+            (641.0, 48.0, 114.0, 1.0),
+            (712.0, 82.0, 82.0, -1.0),
+            (1006.0, 48.0, 116.0, -1.0),
+            (945.0, 82.0, 80.0, 1.0),
+        ] {
+            self.palm(x * s, y * s, h * s, lean, ink);
         }
-        self.rrect(0.0,101.0*s,1440.0*s,67.0*s,0.0,Paint::Linear(ink.a(0.0),ink.a(0.94),0.0,101.0*s,0.0,149.0*s));
-        self.rrect(0.0,168.0*s,1440.0*s,80.0*s,0.0,Paint::Linear(ink.a(0.94),ink.a(0.0),0.0,168.0*s,0.0,248.0*s));
+        self.rrect(
+            0.0,
+            101.0 * s,
+            1440.0 * s,
+            67.0 * s,
+            0.0,
+            Paint::Linear(ink.a(0.0), ink.a(0.94), 0.0, 101.0 * s, 0.0, 149.0 * s),
+        );
+        self.rrect(
+            0.0,
+            168.0 * s,
+            1440.0 * s,
+            80.0 * s,
+            0.0,
+            Paint::Linear(ink.a(0.94), ink.a(0.0), 0.0, 168.0 * s, 0.0, 248.0 * s),
+        );
     }
 
-    fn palm(&mut self,x:f32,y:f32,h:f32,lean:f32,ink:Rgba) {
-        let mut point=(x,y);
+    fn palm(&mut self, x: f32, y: f32, h: f32, lean: f32, ink: Rgba) {
+        let mut point = (x, y);
         for i in 1..=14 {
-            let t=i as f32/14.0;
-            let next=(x+lean*h*(0.38*t-0.17*t*t),y+h*t);
-            self.line(point.0,point.1,next.0,next.1,h*(0.032+0.045*t),ink);
-            point=next;
+            let t = i as f32 / 14.0;
+            let next = (x + lean * h * (0.38 * t - 0.17 * t * t), y + h * t);
+            self.line(
+                point.0,
+                point.1,
+                next.0,
+                next.1,
+                h * (0.032 + 0.045 * t),
+                ink,
+            );
+            point = next;
         }
-        for side in [-1.0,1.0] {
-            for (n,(len,rise)) in [(0.39,0.66),(0.62,0.38),(0.53,0.06),(0.32,-0.16)].into_iter().enumerate(){
-                let mut prev=(x,y);
+        for side in [-1.0, 1.0] {
+            for (n, (len, rise)) in [(0.39, 0.66), (0.62, 0.38), (0.53, 0.06), (0.32, -0.16)]
+                .into_iter()
+                .enumerate()
+            {
+                let mut prev = (x, y);
                 for j in 1..=24 {
-                    let t=j as f32/24.0;
-                    let a=x+side*h*len*t;
-                    let b=y+h*t*(0.45*t-rise+side*0.075);
-                    self.line(prev.0,prev.1,a,b,h*0.023*(1.1-t),ink);
-                    let leaf=h*0.14*(std::f32::consts::PI*t).sin()*(0.68+((j+n)%3) as f32*0.15);
-                    self.line(a,b,a+side*leaf*0.47,b+leaf,h*0.014,ink);
-                    prev=(a,b);
+                    let t = j as f32 / 24.0;
+                    let a = x + side * h * len * t;
+                    let b = y + h * t * (0.45 * t - rise + side * 0.075);
+                    self.line(prev.0, prev.1, a, b, h * 0.023 * (1.1 - t), ink);
+                    let leaf = h
+                        * 0.14
+                        * (std::f32::consts::PI * t).sin()
+                        * (0.68 + ((j + n) % 3) as f32 * 0.15);
+                    self.line(a, b, a + side * leaf * 0.47, b + leaf, h * 0.014, ink);
+                    prev = (a, b);
                 }
             }
         }
     }
 
     /// Two balanced lines for translations, including CJK without word boundaries.
-    pub fn caption(&mut self, value:&str,x:f32,y:f32,w:f32,h:f32,px:f32,weight:u16,col:Rgba,align:Align) {
-        let mut lines=[value,""];
-        if text::width(value,px,weight)>w {
-            let mid=value.chars().count()/2;
-            if let Some((_, (i,_)))=value.char_indices().enumerate()
-                .filter(|(_, (i,ch))| *i>0 && (ch.is_whitespace() || !value.contains(' ')))
-                .min_by_key(|(n,_)| n.abs_diff(mid)) {
-                lines=[value[..i].trim(),value[i..].trim()];
+    pub fn caption(
+        &mut self,
+        value: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        px: f32,
+        weight: u16,
+        col: Rgba,
+        align: Align,
+    ) {
+        let mut lines = [value, ""];
+        if text::width(value, px, weight) > w {
+            let mid = value.chars().count() / 2;
+            if let Some((_, (i, _))) = value
+                .char_indices()
+                .enumerate()
+                .filter(|(_, (i, ch))| *i > 0 && (ch.is_whitespace() || !value.contains(' ')))
+                .min_by_key(|(n, _)| n.abs_diff(mid))
+            {
+                lines = [value[..i].trim(), value[i..].trim()];
             }
         }
-        let n=if lines[1].is_empty(){1}else{2};
-        let mut fs=px.min(h/n as f32*0.86);
+        let n = if lines[1].is_empty() { 1 } else { 2 };
+        let mut fs = px.min(h / n as f32 * 0.86);
         for line in &lines[..n] {
-            while text::width(line,fs,weight)>w && fs>2.0 {fs-=0.5;}
+            while text::width(line, fs, weight) > w && fs > 2.0 {
+                fs -= 0.5;
+            }
         }
-        let step=(fs*1.14).min(h/n as f32);
-        for (i,line) in lines[..n].iter().enumerate() {
-            self.text(line,x,y+(h-n as f32*step)*0.5+i as f32*step,w,step,fs,weight,col,align);
+        let step = (fs * 1.14).min(h / n as f32);
+        for (i, line) in lines[..n].iter().enumerate() {
+            self.text(
+                line,
+                x,
+                y + (h - n as f32 * step) * 0.5 + i as f32 * step,
+                w,
+                step,
+                fs,
+                weight,
+                col,
+                align,
+            );
         }
     }
 
     /// Slanted lettering with a coloured halo and a bright face.
-    pub fn neon(&mut self,label:&str,x:f32,y:f32,w:f32,h:f32,s:f32) {
-        let mut size=h*0.87;
-        while text::width(label,size,700)>w-h*0.18 && size>3.0 {size-=0.5;}
-        let mask=text::render(label,size,700);
-        let y=y+(h-mask.h as f32)*0.5;
-        let pink=Rgba::hex(0xff2699);
+    pub fn neon(&mut self, label: &str, x: f32, y: f32, w: f32, h: f32, s: f32) {
+        let mut size = h * 0.87;
+        while text::width(label, size, 700) > w - h * 0.18 && size > 3.0 {
+            size -= 0.5;
+        }
+        let mask = text::render(label, size, 700);
+        let y = y + (h - mask.h as f32) * 0.5;
+        let pink = Rgba::hex(0xff2699);
         // Two separable box passes keep the glow soft even on small glyphs.
-        let pad=(8.0*s).ceil() as usize;
-        let width=mask.w+2*pad;
-        let height=mask.h+2*pad;
-        let mut glow=vec![0.0;width*height];
-        let mut tmp=glow.clone();
+        let pad = (8.0 * s).ceil() as usize;
+        let width = mask.w + 2 * pad;
+        let height = mask.h + 2 * pad;
+        let mut glow = vec![0.0; width * height];
+        let mut tmp = glow.clone();
         for j in 0..mask.h {
             for i in 0..mask.w {
-                glow[(j+pad)*width+pad+i]=mask.a[j*mask.w+i] as f32/255.0;
+                glow[(j + pad) * width + pad + i] = mask.a[j * mask.w + i] as f32 / 255.0;
             }
         }
-        let radius=(pad/2).max(1);
-        let span=(2*radius+1) as f32;
+        let radius = (pad / 2).max(1);
+        let span = (2 * radius + 1) as f32;
         for _ in 0..2 {
             for j in 0..height {
-                let mut sum=0.0;
-                for i in 0..width+radius {
-                    if i<width {sum+=glow[j*width+i];}
-                    if i>2*radius {sum-=glow[j*width+i-2*radius-1];}
-                    if i>=radius {tmp[j*width+i-radius]=sum/span;}
+                let mut sum = 0.0;
+                for i in 0..width + radius {
+                    if i < width {
+                        sum += glow[j * width + i];
+                    }
+                    if i > 2 * radius {
+                        sum -= glow[j * width + i - 2 * radius - 1];
+                    }
+                    if i >= radius {
+                        tmp[j * width + i - radius] = sum / span;
+                    }
                 }
             }
             for i in 0..width {
-                let mut sum=0.0;
-                for j in 0..height+radius {
-                    if j<height {sum+=tmp[j*width+i];}
-                    if j>2*radius {sum-=tmp[(j-2*radius-1)*width+i];}
-                    if j>=radius {glow[(j-radius)*width+i]=sum/span;}
+                let mut sum = 0.0;
+                for j in 0..height + radius {
+                    if j < height {
+                        sum += tmp[j * width + i];
+                    }
+                    if j > 2 * radius {
+                        sum -= tmp[(j - 2 * radius - 1) * width + i];
+                    }
+                    if j >= radius {
+                        glow[(j - radius) * width + i] = sum / span;
+                    }
                 }
             }
         }
         for j in 0..height {
-            let left=(x+(height-j) as f32*0.16).round() as i32-pad as i32;
-            let py=y.round() as i32+j as i32-pad as i32;
-            if py<0 || py>=self.h as i32 {continue;}
+            let left = (x + (height - j) as f32 * 0.16).round() as i32 - pad as i32;
+            let py = y.round() as i32 + j as i32 - pad as i32;
+            if py < 0 || py >= self.h as i32 {
+                continue;
+            }
             for i in 0..width {
-                let px=left+i as i32;
-                if px>=0 && px<self.w as i32 { self.over(px as usize, py as usize,pink,glow[j*width+i]*1.5); }
+                let px = left + i as i32;
+                if px >= 0 && px < self.w as i32 {
+                    self.over(px as usize, py as usize, pink, glow[j * width + i] * 1.5);
+                }
             }
         }
-        for (dx,dy,color) in [(0.0,2.5,pink),(0.0,0.0,Rgba::hex(0xfff6ef))] {
+        for (dx, dy, color) in [(0.0, 2.5, pink), (0.0, 0.0, Rgba::hex(0xfff6ef))] {
             for j in 0..mask.h {
-                let left=(x+dx*s+(mask.h-j) as f32*0.16).round() as i32;
-                let py=(y+dy*s).round() as i32+j as i32;
-                if py<0 || py>=self.h as i32 {continue;}
+                let left = (x + dx * s + (mask.h - j) as f32 * 0.16).round() as i32;
+                let py = (y + dy * s).round() as i32 + j as i32;
+                if py < 0 || py >= self.h as i32 {
+                    continue;
+                }
                 for i in 0..mask.w {
-                    let a=mask.a[j*mask.w+i];
-                    let px=left+i as i32;
-                    if a!=0 && px>=0 && px<self.w as i32 {self.over(px as usize,py as usize,color,a as f32/255.0);}
+                    let a = mask.a[j * mask.w + i];
+                    let px = left + i as i32;
+                    if a != 0 && px >= 0 && px < self.w as i32 {
+                        self.over(px as usize, py as usize, color, a as f32 / 255.0);
+                    }
                 }
             }
         }

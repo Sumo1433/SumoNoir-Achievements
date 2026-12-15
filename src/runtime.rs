@@ -421,6 +421,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut list_open = false;
     // the list is up, and the other mods' overlays put away meanwhile
     let mut list_shown = false;
+    let mut last_rect = None;
     let mut hidden: Vec<HANDLE> = Vec::new();
     // after closing, the game keeps seeing nothing until the closing press is let go
     let mut release_guard = false;
@@ -488,6 +489,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         }
 
         let rect = client(game);
+        let bounds = rect.map(|r| (r.left,r.top,r.right,r.bottom));
+        dirty |= last_rect != bounds;
+        last_rect = bounds;
         let focused = !game.is_null() && unsafe { GetForegroundWindow() } == game;
 
         // input: the config key or pad buttons (LB+RB+down at first) open and close the list (L3+R3 is the game's,
@@ -801,7 +805,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 present(list_win, TOPMOST, &c.bgra(), c.w, c.h, (x, y), 255);
                 if let Some(tt) = &mut toast { tt.last_present = None; }
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
-                if st.motion.changed_at == now {
+                if toggled {
+                    opened = Instant::now();
+                } else if st.motion.changed_at == now {
                     st.motion.changed_at += t_draw.elapsed().as_secs_f32();
                 }
                 dirty = false;

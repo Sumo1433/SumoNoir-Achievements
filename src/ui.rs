@@ -8,16 +8,16 @@ use crate::pack::Pack;
 use crate::progress::Progress;
 use crate::skin::{self, Palette, SettingsView};
 
-const PINK: Rgba=Rgba::hex(0xff439b);
-const AQUA: Rgba=Rgba::hex(0x55ffed);
-const INK: Rgba=Rgba::hex(0x140e28);
-const LINE: Rgba=Rgba(0.9,0.79,1.0,0.21);
-const GOLD: Rgba=Rgba::hex(0xffcf7d);
-const GOLD_DEEP: Rgba=PINK;
-const WHITE: Rgba=Rgba::hex(0xfff9ff);
-const GREY: Rgba=Rgba::hex(0xddd5ed);
-const DIM: Rgba=Rgba::hex(0xb9b2ce);
-const TRACK: Rgba=Rgba::hex(0x453763);
+const PINK: Rgba = Rgba::hex(0xff439b);
+const AQUA: Rgba = Rgba::hex(0x55ffed);
+const INK: Rgba = Rgba::hex(0x140e28);
+const LINE: Rgba = Rgba(0.9, 0.79, 1.0, 0.21);
+const GOLD: Rgba = Rgba::hex(0xffcf7d);
+const GOLD_DEEP: Rgba = PINK;
+const WHITE: Rgba = Rgba::hex(0xfff9ff);
+const GREY: Rgba = Rgba::hex(0xddd5ed);
+const DIM: Rgba = Rgba::hex(0xb9b2ce);
+const TRACK: Rgba = Rgba::hex(0x453763);
 
 fn gold(x0: f32, y0: f32, x1: f32, y1: f32) -> Paint {
     Paint::Linear(GOLD, GOLD_DEEP, x0, y0, x1, y1)
@@ -116,21 +116,79 @@ fn check(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
     );
 }
 
-pub fn toast(w:&Words,name:&str,icon:Option<&Image>,got:usize,total:usize,s:f32)->Canvas {
-    let mut c=Canvas::new((576.0*s).ceil() as usize,(132.0*s).ceil() as usize);
-    let (x,y,bw,bh)=(18.0*s,18.0*s,540.0*s,96.0*s);
-    let edge=Paint::Linear(PINK,AQUA,x,y,x+bw,y);
-    c.shadow(x,y,bw,bh,16.0*s,17.0*s,PINK.a(0.8));
-    c.rrect(x,y,bw,bh,16.0*s,Paint::Linear(Rgba::hex(0x7b1f76),INK,x,y,x+320.0*s,y+bh));
-    c.rrect_line(x,y,bw,bh,16.0*s,2.5*s,edge);
-    c.rrect(28.0*s,28.0*s,76.0*s,76.0*s,12.0*s,gold(x,y,x+90.0*s,y+bh));
-    if let Some(img)=icon {c.image(img,30.0*s,30.0*s,72.0*s,10.0*s,false);}
-    else {emblem(&mut c,66.0*s,66.0*s,36.0*s,true);}
-    c.neon(&w.unlocked_toast.to_uppercase(),121.0*s,32.0*s,330.0*s,22.0*s,s*0.55);
-    c.caption(name,122.0*s,55.0*s,340.0*s,50.0*s,26.0*s,700,WHITE,Align::Left);
-    c.arc(508.0*s,66.0*s,31.0*s,4.0*s,1.0,TRACK);
-    c.arc(508.0*s,66.0*s,31.0*s,4.0*s,got as f32/total.max(1) as f32,AQUA);
-    c.text(&format!("{got}/{total}"),479.0*s,46.0*s,58.0*s,40.0*s,15.0*s,700,AQUA,Align::Center);
+pub fn toast(
+    w: &Words,
+    name: &str,
+    icon: Option<&Image>,
+    got: usize,
+    total: usize,
+    s: f32,
+) -> Canvas {
+    let mut c = Canvas::new((576.0 * s).ceil() as usize, (132.0 * s).ceil() as usize);
+    let (x, y, bw, bh) = (18.0 * s, 18.0 * s, 540.0 * s, 96.0 * s);
+    let edge = Paint::Linear(PINK, AQUA, x, y, x + bw, y);
+    c.shadow(x, y, bw, bh, 16.0 * s, 17.0 * s, PINK.a(0.8));
+    c.rrect(
+        x,
+        y,
+        bw,
+        bh,
+        16.0 * s,
+        Paint::Linear(Rgba::hex(0x7b1f76), INK, x, y, x + 320.0 * s, y + bh),
+    );
+    c.rrect_line(x, y, bw, bh, 16.0 * s, 2.5 * s, edge);
+    c.rrect(
+        28.0 * s,
+        28.0 * s,
+        76.0 * s,
+        76.0 * s,
+        12.0 * s,
+        gold(x, y, x + 90.0 * s, y + bh),
+    );
+    if let Some(img) = icon {
+        c.image(img, 30.0 * s, 30.0 * s, 72.0 * s, 10.0 * s, false);
+    } else {
+        emblem(&mut c, 66.0 * s, 66.0 * s, 36.0 * s, true);
+    }
+    c.neon(
+        &w.unlocked_toast.to_uppercase(),
+        121.0 * s,
+        32.0 * s,
+        330.0 * s,
+        22.0 * s,
+        s * 0.55,
+    );
+    c.caption(
+        name,
+        122.0 * s,
+        55.0 * s,
+        340.0 * s,
+        50.0 * s,
+        26.0 * s,
+        700,
+        WHITE,
+        Align::Left,
+    );
+    c.arc(508.0 * s, 66.0 * s, 31.0 * s, 4.0 * s, 1.0, TRACK);
+    c.arc(
+        508.0 * s,
+        66.0 * s,
+        31.0 * s,
+        4.0 * s,
+        got as f32 / total.max(1) as f32,
+        AQUA,
+    );
+    c.text(
+        &format!("{got}/{total}"),
+        479.0 * s,
+        46.0 * s,
+        58.0 * s,
+        40.0 * s,
+        15.0 * s,
+        700,
+        AQUA,
+        Align::Center,
+    );
     c
 }
 
@@ -179,7 +237,14 @@ pub fn pages(count: usize) -> usize {
     count.div_ceil(PER_PAGE).max(1)
 }
 
-pub fn navigate(page: usize, cursor: usize, count: usize, per: usize, delta: isize, pages: isize) -> (usize, usize) {
+pub fn navigate(
+    page: usize,
+    cursor: usize,
+    count: usize,
+    per: usize,
+    delta: isize,
+    pages: isize,
+) -> (usize, usize) {
     let last = count.saturating_sub(1);
     let index = if pages != 0 {
         (page.saturating_add_signed(pages).min(last / per) * per + cursor).min(last)
@@ -320,60 +385,232 @@ pub fn palette() -> Palette {
     OWN
 }
 
-pub fn list<'a>(lang:Lang,pack:&Pack,p:&Progress,icons:&dyn Fn(u32)->Option<&'a Image>,st:&ListState,s:f32)->Canvas {
+pub fn list<'a>(
+    lang: Lang,
+    pack: &Pack,
+    p: &Progress,
+    icons: &dyn Fn(u32) -> Option<&'a Image>,
+    st: &ListState,
+    s: f32,
+) -> Canvas {
     use crate::config::Theme;
-    let mut c=Canvas::scene(Theme::Own,s);
-    let w=i18n::words(lang);
-    let all=pack.all_ids(p.items.keys().copied());
-    let got=p.unlocked_among(&all);
-    let frac=got as f32/all.len().max(1) as f32;
-    c.neon(&w.title.to_uppercase(),54.0*s,25.0*s,530.0*s,71.0*s,s);
-    c.text(&pack.label,1100.0*s,20.0*s,280.0*s,26.0*s,19.0*s,700,PINK,Align::Right);
-    c.text(&i18n::fill(w.n_of_m,got,all.len()),1070.0*s,46.0*s,205.0*s,45.0*s,25.0*s,700,WHITE,Align::Right);
-    c.text(&format!("{}%",(frac*100.0) as u32),1282.0*s,42.0*s,98.0*s,50.0*s,33.0*s,700,AQUA,Align::Right);
-    c.rrect(1100.0*s,95.0*s,280.0*s,6.0*s,3.0*s,TRACK);
-    if got>0 { c.rrect(1100.0*s,95.0*s,280.0*s*frac,6.0*s,3.0*s,Paint::Linear(PINK,AQUA,1100.0*s,0.0,(1100.0+280.0*frac)*s,0.0)); }
-    let ids=skin::body(&mut c,Theme::Own,&OWN,lang,pack,p,icons,st,s);
-    for (slot,&id) in ids.iter().enumerate() {
-        let e=p.get(id);
-        let lit=e.unlocked();
-        let (name,desc,secret)=label(w,pack,p,id,st.reveal_hidden);
-        let selected=st.cursor==slot;
-        let grow=if selected {4.0*s} else {0.0};
-        let x=(60+222*(slot%COLUMNS)) as f32*s-grow;
-        let y=(181+158*(slot/COLUMNS)) as f32*s-grow;
-        let bw=210.0*s+2.0*grow;
-        let bh=145.0*s+2.0*grow;
-        let cx=x+bw*0.5;
-        let radius=14.0*s;
+    let mut c = Canvas::scene(Theme::Own, s);
+    let w = i18n::words(lang);
+    let all = pack.all_ids(p.items.keys().copied());
+    let got = p.unlocked_among(&all);
+    let frac = got as f32 / all.len().max(1) as f32;
+    c.neon(
+        &w.title.to_uppercase(),
+        54.0 * s,
+        25.0 * s,
+        530.0 * s,
+        71.0 * s,
+        s,
+    );
+    c.text(
+        &pack.label,
+        1100.0 * s,
+        20.0 * s,
+        280.0 * s,
+        26.0 * s,
+        19.0 * s,
+        700,
+        PINK,
+        Align::Right,
+    );
+    c.text(
+        &i18n::fill(w.n_of_m, got, all.len()),
+        1070.0 * s,
+        46.0 * s,
+        205.0 * s,
+        45.0 * s,
+        25.0 * s,
+        700,
+        WHITE,
+        Align::Right,
+    );
+    c.text(
+        &format!("{}%", (frac * 100.0).round() as u32),
+        1282.0 * s,
+        42.0 * s,
+        98.0 * s,
+        50.0 * s,
+        33.0 * s,
+        700,
+        AQUA,
+        Align::Right,
+    );
+    c.rrect(1100.0 * s, 95.0 * s, 280.0 * s, 6.0 * s, 3.0 * s, TRACK);
+    if got > 0 {
+        c.rrect(
+            1100.0 * s,
+            95.0 * s,
+            280.0 * s * frac,
+            6.0 * s,
+            3.0 * s,
+            Paint::Linear(
+                PINK,
+                AQUA,
+                1100.0 * s,
+                0.0,
+                (1100.0 + 280.0 * frac) * s,
+                0.0,
+            ),
+        );
+    }
+    let ids = skin::body(&mut c, Theme::Own, &OWN, lang, pack, p, icons, st, s);
+    for (slot, &id) in ids.iter().enumerate() {
+        let e = p.get(id);
+        let lit = e.unlocked();
+        let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
+        let selected = st.cursor == slot;
+        let grow = if selected { 4.5 * s } else { 0.0 };
+        let x = (60 + 222 * (slot % COLUMNS)) as f32 * s - grow;
+        let y = (181 + 158 * (slot / COLUMNS)) as f32 * s - grow;
+        let bw = 210.0 * s + 2.0 * grow;
+        let bh = 145.0 * s + 2.0 * grow;
+        let cx = x + bw * 0.5;
+        let radius = 14.0 * s;
         if selected {
-            c.shadow(x,y,bw,bh,radius,11.0*s,PINK.a(0.95));
+            c.shadow(x, y, bw, bh, radius, 11.0 * s, PINK.a(0.95));
         }
-        let tint=if selected {0x94306f} else if lit {0x503579} else {0x403455};
-        c.rrect(x,y,bw,bh,radius,Paint::Linear(Rgba::hex(tint).a(0.78),INK.a(0.64),x,y,x+bw*0.4,y+bh));
-        let edge=if selected {Paint::Linear(PINK,AQUA,x,y,x+bw,y+bh)}
-            else if lit {gold(x,y,x+bw,y+bh)} else {LINE.into()};
-        c.rrect_line(x,y,bw,bh,radius,if selected {3.0*s}else{s},edge);
-        let size=86.0*s+grow*2.0;
-        let top=y+9.0*s;
-        if secret {skin::lock(&mut c,cx,top+size*0.5,46.0*s,DIM,INK,false);}
-        else if let Some(img)=icons(id) {
-            c.image(img,cx-size*0.5,top,size,11.0*s,!lit && !selected);
-        } else {emblem(&mut c,cx,top+size*0.5,size*0.43,lit);}
+        let tint = if selected {
+            0x963472
+        } else if lit {
+            0x67387f
+        } else {
+            0x46365f
+        };
+        c.rrect(
+            x,
+            y,
+            bw,
+            bh,
+            radius,
+            Paint::Linear(Rgba::hex(tint).a(0.78), INK.a(0.64), x, y, x, y + bh),
+        );
         if lit {
-            c.circle(x+bw-20.0*s,y+20.0*s,10.5*s,AQUA);
-            check(&mut c,x+bw-20.0*s,y+20.0*s,11.0*s,INK);
-        } else if !secret && e.pct>0 {
-            c.text(&format!("{}%",e.pct),x+bw-52.0*s,y+9.0*s,44.0*s,24.0*s,15.0*s,700,AQUA,Align::Center);
-            c.rrect(x+14.0*s,y+bh-6.0*s,(bw-28.0*s)*e.pct as f32/100.0,3.0*s,s,AQUA);
+            c.rrect(
+                x + radius,
+                y + s,
+                bw - 2.0 * radius,
+                1.5 * s,
+                0.0,
+                WHITE.a(0.20),
+            );
         }
-        c.caption(&name,x+8.0*s,y+bh-48.0*s,bw-16.0*s,43.0*s,18.0*s,700,if selected || lit {WHITE}else{GREY},Align::Center);
+        let edge = if selected {
+            Paint::Linear(PINK, AQUA, x, y, x + bw, y + bh)
+        } else if lit {
+            gold(x, y, x + bw, y + bh)
+        } else {
+            LINE.into()
+        };
+        c.rrect_line(
+            x,
+            y,
+            bw,
+            bh,
+            radius,
+            if selected { 3.0 * s } else { s },
+            edge,
+        );
+        let size = 86.0 * s + grow * 2.0;
+        let top = y + 9.0 * s;
+        if secret {
+            skin::lock(&mut c, cx, top + size * 0.5, 46.0 * s, DIM, INK, false);
+        } else if let Some(img) = icons(id) {
+            c.image(img, cx - size * 0.5, top, size, 11.0 * s, !lit && !selected);
+        } else {
+            emblem(&mut c, cx, top + size * 0.5, size * 0.43, lit);
+        }
+        if lit {
+            c.circle(x + bw - 20.0 * s, y + 20.0 * s, 10.5 * s, AQUA);
+            check(&mut c, x + bw - 20.0 * s, y + 20.0 * s, 11.0 * s, INK);
+        } else if !secret && e.pct > 0 {
+            c.text(
+                &format!("{}%", e.pct),
+                x + bw - 52.0 * s,
+                y + 9.0 * s,
+                44.0 * s,
+                24.0 * s,
+                15.0 * s,
+                700,
+                AQUA,
+                Align::Center,
+            );
+            c.rrect(
+                x + 14.0 * s,
+                y + bh - 6.0 * s,
+                (bw - 28.0 * s) * e.pct as f32 / 100.0,
+                3.0 * s,
+                s,
+                AQUA,
+            );
+        }
+        c.caption(
+            &name,
+            x + 8.0 * s,
+            y + bh - 48.0 * s,
+            bw - 16.0 * s,
+            43.0 * s,
+            18.0 * s,
+            700,
+            if selected || lit { WHITE } else { GREY },
+            Align::Center,
+        );
         if selected {
-            c.rrect(60.0*s,663.0*s,1320.0*s,78.0*s,12.0*s,INK.a(0.78));
-            c.rrect(60.0*s,671.0*s,5.0*s,62.0*s,2.5*s,AQUA);
-            c.caption(&name,84.0*s,669.0*s,1030.0*s,29.0*s,22.0*s,700,AQUA,Align::Left);
-            c.caption(&desc,84.0*s,697.0*s,1040.0*s,40.0*s,18.0*s,400,WHITE,Align::Left);
-            c.text(&skin::status(lang,p,id,secret),1130.0*s,681.0*s,225.0*s,42.0*s,18.0*s,600,WHITE,Align::Right);
+            c.rrect(
+                60.0 * s,
+                663.0 * s,
+                1320.0 * s,
+                78.0 * s,
+                12.0 * s,
+                INK.a(0.78),
+            );
+            c.rrect_line(
+                60.0 * s,
+                663.0 * s,
+                1320.0 * s,
+                78.0 * s,
+                12.0 * s,
+                s,
+                Paint::Linear(AQUA.a(0.45), PINK.a(0.18), 60.0 * s, 0.0, 1380.0 * s, 0.0),
+            );
+            c.rrect(60.0 * s, 671.0 * s, 5.0 * s, 62.0 * s, 2.5 * s, AQUA);
+            c.caption(
+                &name,
+                84.0 * s,
+                669.0 * s,
+                1030.0 * s,
+                29.0 * s,
+                22.0 * s,
+                700,
+                AQUA,
+                Align::Left,
+            );
+            c.caption(
+                &desc,
+                84.0 * s,
+                697.0 * s,
+                1040.0 * s,
+                40.0 * s,
+                18.0 * s,
+                400,
+                WHITE,
+                Align::Left,
+            );
+            c.text(
+                &skin::status(lang, p, id, secret),
+                1130.0 * s,
+                681.0 * s,
+                225.0 * s,
+                42.0 * s,
+                18.0 * s,
+                600,
+                WHITE,
+                Align::Right,
+            );
         }
     }
     c
