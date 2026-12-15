@@ -399,6 +399,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut st = ListState {
         filter: Filter::All,
         page: 0,
+        cursor: 0,
         reveal_hidden: cfg.reveal_hidden,
         key: config::key_name(cfg.key),
         device: Device::Keys,
@@ -607,6 +608,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
             if tab_dir != 0 {
                 st.filter = if tab_dir < 0 { st.filter.prev() } else { st.filter.next() };
                 st.page = 0;
+                st.cursor = 0;
                 armed = None;
                 note.clear();
                 dirty = true;
@@ -707,14 +709,16 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 }
             } else {
                 let count = ui::visible(&progress, &pack, st.filter).len();
-                if (pressed(2) || left) && st.page > 0 {
-                    st.page -= 1;
-                    dirty = true;
-                }
-                if (pressed(3) || right) && st.page + 1 < skin::pages(cfg.theme, count) {
-                    st.page += 1;
-                    dirty = true;
-                }
+                let across = cfg.theme == Theme::Own;
+                let dx = right as isize - left as isize;
+                let dy = (pressed(8) || down(DOWN)) as isize - (pressed(6) || down(UP)) as isize;
+                let pg = pressed(3) as isize - pressed(2) as isize;
+                let per = skin::per_page(cfg.theme);
+                let delta = if across { dx + dy * ui::COLUMNS as isize } else { dy };
+                let pages = if across { pg } else { pg + dx };
+                let (page, cursor) = ui::navigate(st.page, st.cursor, count, per, delta, pages);
+                dirty |= (st.page, st.cursor) != (page, cursor);
+                (st.page, st.cursor) = (page, cursor);
             }
         }
         // the footer follows the device used last
@@ -733,7 +737,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         (prev_xbox, prev_ps) = (xbox, ps);
 
         // what the themes animate from
-        let shown = (Some(st.filter), st.page, sel);
+        let shown = (Some(st.filter), st.page, if st.filter == Filter::Settings { sel } else { st.cursor });
         let now = opened.elapsed().as_secs_f32();
         if list_open && shown != (st.motion.from_filter, st.motion.from_page, st.motion.from_sel) {
             if st.motion.from_filter.is_some() {
@@ -780,7 +784,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     }
                 }
                 let chh = (r.bottom - r.top) as f32;
-                let s = ((chh / 1080.0) * cfg.scale).clamp(0.6, 2.0).min(chh * 0.96 / 900.0);
+                let fit = (chh / 810.0).min((r.right - r.left) as f32 / 1440.0);
+                let s = (fit * cfg.scale.min(1.0)).min(2.0);
                 st.settings = settings::view(&cfg, lang, sel, &note, st.device == Device::PlayStation);
                 // icons first: the drawing borrows them
                 for id in pack.all_ids(progress.items.keys().copied()) {

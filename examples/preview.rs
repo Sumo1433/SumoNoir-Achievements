@@ -113,6 +113,7 @@ fn main() {
     let state = |filter, page, device| ListState {
         filter,
         page,
+        cursor: 0,
         reveal_hidden: false,
         key: "F11".into(),
         device,

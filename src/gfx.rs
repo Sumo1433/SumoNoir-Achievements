@@ -942,6 +942,7 @@ mod tests {
         let state = |filter, motion| ListState {
             filter,
             page: 0,
+            cursor: 0,
             reveal_hidden: false,
             key: "F11".into(),
             device: Default::default(),
@@ -1042,5 +1043,154 @@ mod tests {
         c.arc(20.5, 20.5, 20.0, 4.0, 0.25, Rgba::hex(0xffffff));
         assert!(c.alpha_at(38, 20) > 0.9, "3 o'clock is inside a quarter");
         assert!(c.alpha_at(2, 20) < 0.1, "9 o'clock is not");
+    }
+}
+
+// A single cached backdrop per overlay thread. Only rebuild on a theme or size change.
+thread_local! {
+    static SCENE: std::cell::RefCell<Option<(crate::config::Theme, Canvas)>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Canvas {
+    pub fn scene(theme: crate::config::Theme, s: f32) -> Self {
+        use crate::config::Theme;
+        let (w,h) = ((1440.0*s).round() as usize,(810.0*s).round() as usize);
+        SCENE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some((key,c)) = &*cache {
+                if *key == theme && (c.w,c.h)==(w,h) {return c.clone();}
+            }
+            let mut c = Canvas::new(w,h);
+            let pixels = std::sync::Arc::make_mut(&mut c.px);
+            for (j,row) in pixels.chunks_mut(w).enumerate() {
+                let y = j as f32/s;
+                let v = (y-405.0)/405.0;
+                for (i,p) in row.iter_mut().enumerate() {
+                    let x = i as f32/s;
+                    let u = (x-720.0)/720.0;
+                    let edge = (u*u + v*v)*0.5;
+                    let base = match theme {
+                        Theme::Own => {
+                            let t = ((x-850.0)/610.0).powi(2);
+                            let k = (1.0-t).max(0.0);
+                            let sky = Rgba::hex(0x6f25cb).mix(Rgba::hex(0xff398e),(y/94.0).min(1.0))
+                                .mix(Rgba::hex(0xff9939),((y-78.0)/62.0).clamp(0.0,1.0));
+                            let water = Rgba::hex(0x291046).mix(Rgba::hex(0x053746),(u*0.7+v*0.5+0.15).clamp(0.0,1.0));
+                            water.mix(sky,k*k*((180.0-y)/58.0).clamp(0.0,1.0))
+                        }
+                        Theme::Xbox => Rgba::hex(0x222222).mix(Rgba::hex(0x121312), (y/820.0).min(1.0)),
+                        Theme::PlayStation => {
+                            let beam=(1.0-(v+0.7*u+0.7).abs()*0.64).max(0.0);
+                            Rgba::hex(0x0a0f18).mix(Rgba::hex(0x405269),beam*beam)
+                        }
+                    };
+                    let alpha = 0.91 + 0.085*edge;
+                    let k = (1.0 - 0.65*edge)*alpha;
+                    *p = [base.0*k,base.1*k,base.2*k,alpha];
+                }
+            }
+            if theme == Theme::Own { c.coast(s); }
+            *cache = Some((theme,c.clone()));
+            c
+        })
+    }
+
+    fn coast(&mut self,s:f32) {
+        let ink=Rgba::hex(0x180f30);
+        let sun=Paint::Linear(Rgba::hex(0xfff6ae),Rgba::hex(0xff784a),0.0,20.0*s,0.0,133.0*s);
+        self.fill(767.0*s,14.0*s,895.0*s,142.0*s,sun,|x,y|{
+            let dy=y/s-78.0;
+            let d=62.0-((x/s-831.0).powi(2)+dy*dy).sqrt();
+            if dy>0.0 && dy%10.0 < dy*0.085 {0.0} else {0.5+d*s}
+        });
+        // Art deco stepped roofs, antennas and lit windows.
+        for layer in 0..2 {
+            let mut x=450;
+            let mut i=layer*45;
+            while x<1240 {
+                let w=14+i*13%24;
+                let top=129-(i*29%51) + layer*23;
+                let k=if layer==0 {ink.a(0.54)} else {ink};
+                let (a,b,d)=(x as f32*s,top as f32*s,w as f32*s);
+                self.rrect(a,b,d,(164-top) as f32*s,0.0,k);
+                self.rrect(a+d*0.2,b-6.0*s,d*0.6,6.0*s,0.0,k);
+                if i%3==0 {self.line(a+d*0.5,b-19.0*s,a+d*0.5,b-6.0*s,s,k);}
+                for j in 0..3 {
+                    if (i+j)%3!=0 {self.rrect(a+3.0*s,b+(j*5+4) as f32*s,d*0.36,s,0.0,Rgba::hex(0xffac70).a(0.68));}
+                }
+                x+=w+2;i+=1;
+            }
+        }
+        self.rrect(420.0*s,145.0*s,860.0*s,42.0*s,0.0,Paint::Linear(ink,ink.a(0.0),0.0,160.0*s,0.0,187.0*s));
+        for (x,y,h,lean) in [(641.0,48.0,114.0,1.0),(712.0,82.0,82.0,-1.0),(1006.0,36.0,127.0,-1.0),(945.0,82.0,80.0,1.0)] {
+            self.palm(x*s,y*s,h*s,lean,ink);
+        }
+    }
+
+    fn palm(&mut self,x:f32,y:f32,h:f32,lean:f32,ink:Rgba) {
+        let mut point=(x,y);
+        for i in 1..=14 {
+            let t=i as f32/14.0;
+            let next=(x+lean*h*(0.38*t-0.17*t*t),y+h*t);
+            self.line(point.0,point.1,next.0,next.1,h*(0.032+0.045*t),ink);
+            point=next;
+        }
+        for side in [-1.0,1.0] {
+            for (n,(len,rise)) in [(0.39,0.66),(0.62,0.38),(0.53,0.06),(0.32,-0.16)].into_iter().enumerate(){
+                let mut prev=(x,y);
+                for j in 1..=24 {
+                    let t=j as f32/24.0;
+                    let a=x+side*h*len*t;
+                    let b=y+h*t*(0.45*t-rise+side*0.075);
+                    self.line(prev.0,prev.1,a,b,h*0.023*(1.1-t),ink);
+                    let leaf=h*0.14*(std::f32::consts::PI*t).sin()*(0.68+((j+n)%3) as f32*0.15);
+                    self.line(a,b,a+side*leaf*0.47,b+leaf,h*0.014,ink);
+                    prev=(a,b);
+                }
+            }
+        }
+    }
+
+    /// Two balanced lines for translations, including CJK without word boundaries.
+    pub fn caption(&mut self, value:&str,x:f32,y:f32,w:f32,h:f32,px:f32,weight:u16,col:Rgba,align:Align) {
+        let mut lines=[value,""];
+        if text::width(value,px,weight)>w {
+            let mid=value.chars().count()/2;
+            if let Some((_, (i,_)))=value.char_indices().enumerate()
+                .filter(|(_, (i,ch))| *i>0 && (ch.is_whitespace() || !value.contains(' ')))
+                .min_by_key(|(n,_)| n.abs_diff(mid)) {
+                lines=[value[..i].trim(),value[i..].trim()];
+            }
+        }
+        let n=if lines[1].is_empty(){1}else{2};
+        let mut fs=px.min(h/n as f32*0.86);
+        for line in &lines[..n] {
+            while text::width(line,fs,weight)>w && fs>2.0 {fs-=0.5;}
+        }
+        let step=(fs*1.14).min(h/n as f32);
+        for (i,line) in lines[..n].iter().enumerate() {
+            self.text(line,x,y+(h-n as f32*step)*0.5+i as f32*step,w,step,fs,weight,col,align);
+        }
+    }
+
+    /// Slanted lettering with a coloured halo and a bright face.
+    pub fn neon(&mut self,label:&str,x:f32,y:f32,w:f32,h:f32,s:f32) {
+        let mut size=h*0.87;
+        while text::width(label,size,700)>w-h*0.18 && size>3.0 {size-=0.5;}
+        let mask=text::render(label,size,700);
+        let y=y+(h-mask.h as f32)*0.5;
+        let pink=Rgba::hex(0xff2699);
+        for (dx,dy,color) in [(-5.0,0.0,pink.a(0.18)),(5.0,0.0,pink.a(0.18)),(0.0,-4.0,pink.a(0.23)),(0.0,6.0,pink.a(0.4)),(0.0,3.0,pink),(0.0,0.0,Rgba::hex(0xfff6ef))] {
+            for j in 0..mask.h {
+                let left=(x+dx*s+(mask.h-j) as f32*0.16).round() as i32;
+                let py=(y+dy*s).round() as i32+j as i32;
+                if py<0 || py>=self.h as i32 {continue;}
+                for i in 0..mask.w {
+                    let a=mask.a[j*mask.w+i];
+                    let px=left+i as i32;
+                    if a!=0 && px>=0 && px<self.w as i32 {self.over(px as usize,py as usize,color,a as f32/255.0);}
+                }
+            }
+        }
     }
 }

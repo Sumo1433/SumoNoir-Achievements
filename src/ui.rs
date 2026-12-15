@@ -8,21 +8,16 @@ use crate::pack::Pack;
 use crate::progress::Progress;
 use crate::skin::{self, Palette, SettingsView};
 
-// The mod's own look: night violet panels, gold for what is earned.
-const PANEL_TOP: Rgba = Rgba::hex(0x322842);
-const PANEL_BOTTOM: Rgba = Rgba::hex(0x100f18);
-const CARD_TOP: Rgba = Rgba::hex(0x2b2938);
-const CARD_BOTTOM: Rgba = Rgba::hex(0x1e1c26);
-const CARD_DONE_TOP: Rgba = Rgba::hex(0x44332a);
-const LINE: Rgba = Rgba(1.0, 1.0, 1.0, 0.07);
-const GOLD: Rgba = Rgba::hex(0xffd078);
-const GOLD_DEEP: Rgba = Rgba::hex(0xd9822b);
-const VIOLET: Rgba = Rgba::hex(0x8b5cf6);
-const WHITE: Rgba = Rgba::hex(0xf5f3fa);
-const GREY: Rgba = Rgba::hex(0xbab7cb);
-const DIM: Rgba = Rgba::hex(0x918aa6);
-const TRACK: Rgba = Rgba::hex(0x3a3746);
-const SHADOW: Rgba = Rgba(0.0, 0.0, 0.0, 0.55);
+const PINK: Rgba=Rgba::hex(0xff439b);
+const AQUA: Rgba=Rgba::hex(0x55ffed);
+const INK: Rgba=Rgba::hex(0x140e28);
+const LINE: Rgba=Rgba(0.9,0.79,1.0,0.21);
+const GOLD: Rgba=Rgba::hex(0xffcf7d);
+const GOLD_DEEP: Rgba=PINK;
+const WHITE: Rgba=Rgba::hex(0xfff9ff);
+const GREY: Rgba=Rgba::hex(0xddd5ed);
+const DIM: Rgba=Rgba::hex(0xb9b2ce);
+const TRACK: Rgba=Rgba::hex(0x453763);
 
 fn gold(x0: f32, y0: f32, x1: f32, y1: f32) -> Paint {
     Paint::Linear(GOLD, GOLD_DEEP, x0, y0, x1, y1)
@@ -121,172 +116,21 @@ fn check(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
     );
 }
 
-fn upper(s: &str) -> String {
-    s.to_uppercase()
-}
-
-/// The unlock toast.
-pub fn toast(
-    w: &Words,
-    name: &str,
-    icon: Option<&Image>,
-    got: usize,
-    total: usize,
-    s: f32,
-) -> Canvas {
-    let pad = 18.0 * s;
-    let (bw, bh) = (540.0 * s, 96.0 * s);
-    // Only the decorative surface depends solely on scale. Keep the art and
-    // progress out of this cache so a subsequent unlock cannot inherit them.
-    thread_local! {
-        static FRAME: std::cell::RefCell<Option<(f32,Canvas)>>=const {std::cell::RefCell::new(None)};
-    }
-    let (x, y) = (pad, pad);
-    let (icx, icy, ir) = (x + bh / 2.0, y + bh / 2.0, bh / 2.0 - 12.0 * s);
-    let mut c = FRAME.with(|slot| {
-        let mut frame = slot.borrow_mut();
-        if let Some((scale, base)) = &*frame {
-            if *scale == s {
-                return base.clone();
-            }
-        }
-        let mut c = Canvas::new(
-            (bw + pad * 2.0).ceil() as usize,
-            (bh + pad * 2.0).ceil() as usize,
-        );
-        c.shadow(x, y + 4.0 * s, bw, bh, 24.0 * s, 14.0 * s, SHADOW);
-        c.rrect(
-            x,
-            y,
-            bw,
-            bh,
-            24.0 * s,
-            Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
-        );
-        c.rrect_line(
-            x,
-            y,
-            bw,
-            bh,
-            24.0 * s,
-            1.4 * s,
-            Paint::Linear(GOLD.a(0.7), VIOLET.a(0.28), x, y, x + bw, y),
-        );
-        c.rrect(
-            x + 48.0 * s,
-            y,
-            bw - 96.0 * s,
-            s,
-            0.5 * s,
-            Paint::Linear(WHITE.a(0.4), WHITE.a(0.0), x, y, x + bw, y),
-        );
-        // icon in a gold ring
-        c.shadow(
-            icx - ir,
-            icy - ir,
-            ir * 2.0,
-            ir * 2.0,
-            ir,
-            22.0 * s,
-            GOLD.a(0.28),
-        );
-        c.circle(
-            icx,
-            icy,
-            ir + 3.0 * s,
-            gold(icx - ir, icy - ir, icx + ir, icy + ir),
-        );
-
-        *frame = Some((s, c.clone()));
-        c
-    });
-    match icon {
-        Some(img) => {
-            c.circle(icx, icy, ir, PANEL_BOTTOM);
-            c.image(img, icx - ir, icy - ir, ir * 2.0, ir, false);
-        }
-        None => emblem(&mut c, icx, icy, ir, true),
-    }
-    let tx = x + bh + 4.0 * s;
-    skin::trophy(
-        &mut c,
-        tx + 9.0 * s,
-        y + 30.0 * s,
-        11.0 * s,
-        GOLD,
-        PANEL_TOP,
-    );
-    let right = 88.0 * s;
-    let tw = bw - (tx - x) - right;
-    c.text(
-        &upper(w.unlocked_toast),
-        tx + 24.0 * s,
-        y + 18.0 * s,
-        tw - 24.0 * s,
-        24.0 * s,
-        14.5 * s,
-        700,
-        GOLD,
-        Align::Left,
-    );
-    let title_size = (23.0 * s)
-        .min(23.0 * s * tw / crate::text::width(name, 23.0 * s, 600).max(1.0))
-        .max(17.0 * s);
-    c.text(
-        name,
-        tx,
-        y + 42.0 * s,
-        tw,
-        36.0 * s,
-        title_size,
-        600,
-        WHITE,
-        Align::Left,
-    );
-    if total > 0 {
-        let cx = x + bw - right / 2.0 - 14.0 * s;
-        let cy = y + bh / 2.0;
-        let r = 27.0 * s;
-        c.arc(cx, cy, r, 4.0 * s, 1.0, TRACK);
-        c.arc(
-            cx,
-            cy,
-            r,
-            4.0 * s,
-            got as f32 / total as f32,
-            gold(cx - r, cy, cx + r, cy),
-        );
-        c.text(
-            &format!("{got}"),
-            cx - r,
-            cy - 18.0 * s,
-            r * 2.0,
-            20.0 * s,
-            15.5 * s,
-            700,
-            WHITE,
-            Align::Center,
-        );
-        c.line(
-            cx - 11.0 * s,
-            cy + 2.0 * s,
-            cx + 11.0 * s,
-            cy + 2.0 * s,
-            s,
-            GOLD.a(0.6),
-        );
-        c.text(
-            &format!("{total}"),
-            cx - r,
-            cy + 5.0 * s,
-            r * 2.0,
-            14.0 * s,
-            11.0 * s,
-            600,
-            GREY,
-            Align::Center,
-        );
-    }
+pub fn toast(w:&Words,name:&str,icon:Option<&Image>,got:usize,total:usize,s:f32)->Canvas {
+    let mut c=Canvas::new((576.0*s).ceil() as usize,(132.0*s).ceil() as usize);
+    let (x,y,bw,bh)=(18.0*s,18.0*s,540.0*s,96.0*s);
+    let edge=Paint::Linear(PINK,AQUA,x,y,x+bw,y);
+    c.shadow(x,y,bw,bh,16.0*s,17.0*s,PINK.a(0.8));
+    c.rrect(x,y,bw,bh,16.0*s,Paint::Linear(Rgba::hex(0x7b1f76),INK,x,y,x+320.0*s,y+bh));
+    c.rrect_line(x,y,bw,bh,16.0*s,2.5*s,edge);
+    c.rrect(28.0*s,28.0*s,76.0*s,76.0*s,12.0*s,gold(x,y,x+90.0*s,y+bh));
+    if let Some(img)=icon {c.image(img,30.0*s,30.0*s,72.0*s,10.0*s,false);}
+    else {emblem(&mut c,66.0*s,66.0*s,36.0*s,true);}
+    c.neon(&w.unlocked_toast.to_uppercase(),121.0*s,32.0*s,330.0*s,22.0*s,s*0.55);
+    c.caption(name,122.0*s,55.0*s,340.0*s,50.0*s,26.0*s,700,WHITE,Align::Left);
+    c.arc(508.0*s,66.0*s,31.0*s,4.0*s,1.0,TRACK);
+    c.arc(508.0*s,66.0*s,31.0*s,4.0*s,got as f32/total.max(1) as f32,AQUA);
+    c.text(&format!("{got}/{total}"),479.0*s,46.0*s,58.0*s,40.0*s,15.0*s,700,AQUA,Align::Center);
     c
 }
 
@@ -314,8 +158,8 @@ impl Filter {
     }
 }
 
-pub const PER_COLUMN: usize = 8;
-pub const PER_PAGE: usize = PER_COLUMN * 2;
+pub const COLUMNS: usize = 6;
+pub const PER_PAGE: usize = COLUMNS * 3;
 
 /// The ids the list shows under `filter`: unlocked first by unlock time is not what a
 /// checklist wants, so the pack's order is kept.
@@ -335,9 +179,29 @@ pub fn pages(count: usize) -> usize {
     count.div_ceil(PER_PAGE).max(1)
 }
 
+pub fn navigate(page: usize, cursor: usize, count: usize, per: usize, delta: isize, pages: isize) -> (usize, usize) {
+    let last = count.saturating_sub(1);
+    let index = if pages != 0 {
+        (page.saturating_add_signed(pages).min(last / per) * per + cursor).min(last)
+    } else {
+        (page * per + cursor).saturating_add_signed(delta).min(last)
+    };
+    (index / per, index % per)
+}
+
+#[test]
+fn navigation_handles_partial_pages_and_live_filters() {
+    assert_eq!(navigate(0, 17, 20, 18, 1, 0), (1, 0));
+    assert_eq!(navigate(0, 16, 20, 18, 0, 1), (1, 1));
+    assert_eq!(navigate(1, 1, 20, 18, -6, 0), (0, 13));
+    assert_eq!(navigate(1, 1, 0, 18, 0, 0), (0, 0));
+}
+
 pub struct ListState {
     pub filter: Filter,
     pub page: usize,
+    /// Index on the current page.
+    pub cursor: usize,
     pub reveal_hidden: bool,
     /// Name of the key that closes the list, for the hint.
     pub key: String,
@@ -434,9 +298,9 @@ const OWN: Palette = Palette {
     text: WHITE,
     sub: GREY,
     dim: DIM,
-    accent: GOLD,
+    accent: AQUA,
     on_accent: Rgba::hex(0x1a1720),
-    pick: Rgba(0.96, 0.76, 0.36, 0.10),
+    pick: Rgba(0.2, 0.85, 1.0, 0.16),
     round: 8.0,
 };
 
@@ -456,336 +320,63 @@ pub fn palette() -> Palette {
     OWN
 }
 
-/// The list.
-pub fn list<'a>(
-    lang: Lang,
-    pack: &Pack,
-    p: &Progress,
-    icons: &dyn Fn(u32) -> Option<&'a Image>,
-    st: &ListState,
-    s: f32,
-) -> Canvas {
-    let w = i18n::words(lang);
-    let pad = 25.0 * s;
-    let (cw, ch, gap) = (520.0 * s, 69.0 * s, 10.0 * s);
-    let head = 94.0 * s;
-    let tabs = 50.0 * s;
-    let foot = 59.0 * s;
-    let bw = pad * 2.0 + cw * 2.0 + gap;
-    let bh = head + tabs + (ch + gap) * PER_COLUMN as f32 - gap + foot + pad;
-    let m = 20.0 * s; // room for the shadow
-    let mut c = Canvas::new(
-        (bw + m * 2.0).ceil() as usize,
-        (bh + m * 2.0).ceil() as usize,
-    );
-    let (x0, y0) = (m, m);
-    c.shadow(x0, y0 + 6.0 * s, bw, bh, 22.0 * s, 18.0 * s, SHADOW);
-    c.rrect(
-        x0,
-        y0,
-        bw,
-        bh,
-        22.0 * s,
-        Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x0, y0, x0, y0 + bh),
-    );
-    c.rrect_line(
-        x0,
-        y0,
-        bw,
-        bh,
-        22.0 * s,
-        1.3 * s,
-        Paint::Linear(WHITE.a(0.29), VIOLET.a(0.18), x0, y0, x0, y0 + bh),
-    );
-    c.rrect(
-        x0 + 36.0 * s,
-        y0,
-        bw * 0.6,
-        1.5 * s,
-        s,
-        Paint::Linear(GOLD.a(0.68), GOLD.a(0.0), x0, y0, x0 + bw * 0.55, y0),
-    );
-
-    let all = pack.all_ids(p.items.keys().copied());
-    let total = all.len();
-    let got = p.unlocked_among(&all);
-    let frac = if total > 0 {
-        got as f32 / total as f32
-    } else {
-        0.0
-    };
-
-    // header
-    let hx = x0 + pad;
-    emblem(&mut c, hx + 26.0 * s, y0 + 44.0 * s, 26.0 * s, true);
-    c.text(
-        w.title,
-        hx + 66.0 * s,
-        y0 + 15.0 * s,
-        600.0 * s,
-        40.0 * s,
-        31.0 * s,
-        700,
-        WHITE,
-        Align::Left,
-    );
-    let sub = if pack.names.is_empty() && pack.dir.is_none() && pack.label.is_empty() {
-        format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), w.no_pack)
-    } else if pack.label.is_empty() {
-        i18n::fill(w.n_of_m, got, total)
-    } else {
-        format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), pack.label)
-    };
-    c.text(
-        &sub,
-        hx + 66.0 * s,
-        y0 + 52.0 * s,
-        700.0 * s,
-        26.0 * s,
-        16.0 * s,
-        400,
-        GREY,
-        Align::Left,
-    );
-    // completion ring
-    let (rx, ry, rr) = (x0 + bw - pad - 36.0 * s, y0 + 44.0 * s, 34.0 * s);
-    c.arc(rx, ry, rr, 6.0 * s, 1.0, TRACK);
-    c.arc(
-        rx,
-        ry,
-        rr,
-        6.0 * s,
-        frac * skin::fill_motion(st),
-        gold(rx - rr, ry - rr, rx + rr, ry + rr),
-    );
-    c.text(
-        &format!("{}%", (frac * 100.0).floor() as u32),
-        rx - rr,
-        ry - 14.0 * s,
-        rr * 2.0,
-        28.0 * s,
-        17.0 * s,
-        700,
-        WHITE,
-        Align::Center,
-    );
-    // a line under the header, gold into violet
-    let ly = y0 + head - 6.0 * s;
-    c.rrect(
-        hx,
-        ly,
-        bw - pad * 2.0,
-        2.0 * s,
-        1.0 * s,
-        Paint::Linear(GOLD.a(0.8), VIOLET.a(0.0), hx, ly, hx + bw - pad * 2.0, ly),
-    );
-
-    c.mark_underlay();
-    skin::tabs(
-        &mut c,
-        &OWN,
-        lang,
-        total,
-        got,
-        st,
-        hx,
-        y0 + head + 6.0 * s,
-        bw - pad * 2.0,
-        0,
-        s,
-    );
-
-    // cards
-    let ids = visible(p, pack, st.filter);
-    let gy = y0 + head + tabs;
-    if st.filter == Filter::Settings {
-        skin::settings_motion(
-            &mut c,
-            &OWN,
-            hx,
-            gy,
-            bw - pad * 2.0,
-            (ch + gap) * PER_COLUMN as f32,
-            st,
-            s,
-        );
-    } else if st.filter == Filter::Hundred {
-        skin::hundred_body(
-            &mut c,
-            &OWN,
-            hx,
-            gy,
-            bw - pad * 2.0,
-            (ch + gap) * PER_COLUMN as f32,
-            &st.hundred,
-            lang,
-            icons,
-            s,
-        );
-    } else if ids.is_empty() {
-        c.text(
-            w.empty,
-            x0,
-            gy,
-            bw,
-            (ch + gap) * PER_COLUMN as f32,
-            20.0 * s,
-            400,
-            DIM,
-            Align::Center,
-        );
-    }
-    let page = st.page.min(pages(ids.len()) - 1);
-    for (slot, &id) in ids.iter().skip(page * PER_PAGE).take(PER_PAGE).enumerate() {
-        let e = p.get(id);
-        let done = e.unlocked();
-        let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
-        // row by row, like reading
-        let x = x0 + pad + (slot % 2) as f32 * (cw + gap);
-        let arrive = skin::row_motion(st, slot / 2);
-        let y = gy + (slot / 2) as f32 * (ch + gap) + (1.0 - arrive) * 12.0 * s;
-        c.opacity(arrive);
-        c.rrect(x, y + 3.0 * s, cw, ch, 14.0 * s, SHADOW.a(0.26));
-        let top = if done { CARD_DONE_TOP } else { CARD_TOP };
-        c.rrect(
-            x,
-            y,
-            cw,
-            ch,
-            14.0 * s,
-            Paint::Linear(top, CARD_BOTTOM, x, y, x, y + ch),
-        );
-        c.rrect_line(
-            x,
-            y,
-            cw,
-            ch,
-            14.0 * s,
-            1.0 * s,
-            Paint::Linear(
-                if done { GOLD.a(0.46) } else { WHITE.a(0.12) },
-                LINE,
-                x,
-                y,
-                x,
-                y + ch,
-            ),
-        );
-
-        let isz = 50.0 * s;
-        let (ix, iy) = (x + 11.0 * s, y + (ch - isz) / 2.0);
-        let (icx, icy) = (ix + isz / 2.0, iy + isz / 2.0);
-        if secret {
-            c.rrect(ix, iy, isz, isz, 12.0 * s, TRACK);
-            skin::lock(&mut c, icx, icy, isz * 0.52, GREY, TRACK, false);
-        } else if let Some(img) = icons(id) {
-            if done {
-                c.rrect(
-                    ix - 2.5 * s,
-                    iy - 2.5 * s,
-                    isz + 5.0 * s,
-                    isz + 5.0 * s,
-                    14.0 * s,
-                    gold(ix, iy, ix + isz, iy + isz),
-                );
-            }
-            c.image(img, ix, iy, isz, 12.0 * s, !done);
-        } else {
-            emblem(&mut c, icx, icy, isz / 2.0, done);
+pub fn list<'a>(lang:Lang,pack:&Pack,p:&Progress,icons:&dyn Fn(u32)->Option<&'a Image>,st:&ListState,s:f32)->Canvas {
+    use crate::config::Theme;
+    let mut c=Canvas::scene(Theme::Own,s);
+    let w=i18n::words(lang);
+    let all=pack.all_ids(p.items.keys().copied());
+    let got=p.unlocked_among(&all);
+    let frac=got as f32/all.len().max(1) as f32;
+    c.neon(&w.title.to_uppercase(),54.0*s,25.0*s,530.0*s,71.0*s,s);
+    c.text(&pack.label,1100.0*s,20.0*s,280.0*s,26.0*s,19.0*s,700,PINK,Align::Right);
+    c.text(&i18n::fill(w.n_of_m,got,all.len()),1070.0*s,46.0*s,205.0*s,45.0*s,25.0*s,700,WHITE,Align::Right);
+    c.text(&format!("{}%",(frac*100.0) as u32),1282.0*s,42.0*s,98.0*s,50.0*s,33.0*s,700,AQUA,Align::Right);
+    c.rrect(1100.0*s,95.0*s,280.0*s,6.0*s,3.0*s,TRACK);
+    if got>0 { c.rrect(1100.0*s,95.0*s,280.0*s*frac,6.0*s,3.0*s,Paint::Linear(PINK,AQUA,1100.0*s,0.0,(1100.0+280.0*frac)*s,0.0)); }
+    let ids=skin::body(&mut c,Theme::Own,&OWN,lang,pack,p,icons,st,s);
+    for (slot,&id) in ids.iter().enumerate() {
+        let e=p.get(id);
+        let lit=e.unlocked();
+        let (name,desc,secret)=label(w,pack,p,id,st.reveal_hidden);
+        let selected=st.cursor==slot;
+        let grow=if selected {4.0*s} else {0.0};
+        let x=(60+222*(slot%COLUMNS)) as f32*s-grow;
+        let y=(181+158*(slot/COLUMNS)) as f32*s-grow;
+        let bw=210.0*s+2.0*grow;
+        let bh=145.0*s+2.0*grow;
+        let cx=x+bw*0.5;
+        let radius=14.0*s;
+        if selected {
+            c.shadow(x,y,bw,bh,radius,11.0*s,PINK.a(0.95));
         }
-        if done {
-            let (bx, by, br) = (ix + isz - 3.0 * s, iy + isz - 3.0 * s, 10.0 * s);
-            c.circle(bx, by, br + 2.5 * s, CARD_BOTTOM);
-            c.circle(bx, by, br, gold(bx - br, by - br, bx + br, by + br));
-            check(&mut c, bx, by, br, Rgba::hex(0x1a1720));
+        let tint=if selected {0x94306f} else if lit {0x503579} else {0x403455};
+        c.rrect(x,y,bw,bh,radius,Paint::Linear(Rgba::hex(tint).a(0.78),INK.a(0.64),x,y,x+bw*0.4,y+bh));
+        let edge=if selected {Paint::Linear(PINK,AQUA,x,y,x+bw,y+bh)}
+            else if lit {gold(x,y,x+bw,y+bh)} else {LINE.into()};
+        c.rrect_line(x,y,bw,bh,radius,if selected {3.0*s}else{s},edge);
+        let size=86.0*s+grow*2.0;
+        let top=y+9.0*s;
+        if secret {skin::lock(&mut c,cx,top+size*0.5,46.0*s,DIM,INK,false);}
+        else if let Some(img)=icons(id) {
+            c.image(img,cx-size*0.5,top,size,11.0*s,!lit && !selected);
+        } else {emblem(&mut c,cx,top+size*0.5,size*0.43,lit);}
+        if lit {
+            c.circle(x+bw-20.0*s,y+20.0*s,10.5*s,AQUA);
+            check(&mut c,x+bw-20.0*s,y+20.0*s,11.0*s,INK);
+        } else if !secret && e.pct>0 {
+            c.text(&format!("{}%",e.pct),x+bw-52.0*s,y+9.0*s,44.0*s,24.0*s,15.0*s,700,AQUA,Align::Center);
+            c.rrect(x+14.0*s,y+bh-6.0*s,(bw-28.0*s)*e.pct as f32/100.0,3.0*s,s,AQUA);
         }
-
-        let tx = ix + isz + 14.0 * s;
-        let right = 112.0 * s;
-        let has_bar = !done && e.pct > 0 && !secret;
-        // without a description the name sits in the middle (or above the bar)
-        let ny = if desc.is_empty() {
-            y + (ch - 26.0 * s) / 2.0 - if has_bar { 6.0 * s } else { 0.0 }
-        } else {
-            y + 8.0 * s
-        };
-        c.text(
-            &name,
-            tx,
-            ny,
-            cw - (tx - x)
-                - if done || has_bar {
-                    right + 20.0 * s
-                } else {
-                    16.0 * s
-                },
-            26.0 * s,
-            18.0 * s,
-            600,
-            if secret { GREY } else { WHITE },
-            Align::Left,
-        );
-        c.text(
-            &desc,
-            tx,
-            y + 33.0 * s,
-            cw - (tx - x) - 14.0 * s,
-            22.0 * s,
-            14.0 * s,
-            400,
-            if secret { DIM } else { GREY },
-            Align::Left,
-        );
-        let rx = x + cw - right - 12.0 * s;
-        if done {
-            c.text(
-                &i18n::date(lang, e.unlocked_at),
-                rx,
-                ny,
-                right,
-                26.0 * s,
-                13.5 * s,
-                600,
-                GOLD.a(0.9),
-                Align::Right,
-            );
-        } else if e.pct > 0 && !secret {
-            c.text(
-                &progress_text(id, e.pct, lang),
-                rx,
-                ny,
-                right,
-                26.0 * s,
-                15.0 * s,
-                700,
-                GREY,
-                Align::Right,
-            );
-            let (bx, by, bwid) = (tx, y + ch - 12.0 * s, cw - (tx - x) - 16.0 * s);
-            c.rrect(bx, by, bwid, 4.0 * s, 2.0 * s, TRACK);
-            let fw = (bwid * e.pct as f32 / 100.0 * skin::fill_motion(st)).max(4.0 * s);
-            c.rrect(bx, by, fw, 4.0 * s, 2.0 * s, gold(bx, by, bx + bwid, by));
+        c.caption(&name,x+8.0*s,y+bh-48.0*s,bw-16.0*s,43.0*s,18.0*s,700,if selected || lit {WHITE}else{GREY},Align::Center);
+        if selected {
+            c.rrect(60.0*s,663.0*s,1320.0*s,78.0*s,12.0*s,INK.a(0.78));
+            c.rrect(60.0*s,671.0*s,5.0*s,62.0*s,2.5*s,AQUA);
+            c.caption(&name,84.0*s,669.0*s,1030.0*s,29.0*s,22.0*s,700,AQUA,Align::Left);
+            c.caption(&desc,84.0*s,697.0*s,1040.0*s,40.0*s,18.0*s,400,WHITE,Align::Left);
+            c.text(&skin::status(lang,p,id,secret),1130.0*s,681.0*s,225.0*s,42.0*s,18.0*s,600,WHITE,Align::Right);
         }
-        c.opacity(1.0);
     }
-
-    // footer: keys and page
-    let fy = y0 + bh - pad - 30.0 * s;
-    skin::footer(&mut c, &OWN, hx, fy + 3.0 * s, st, lang, s);
-    if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
-        c.text(
-            &i18n::fill(w.page, page + 1, pages(ids.len())),
-            x0 + bw - pad - 240.0 * s,
-            fy,
-            240.0 * s,
-            30.0 * s,
-            14.0 * s,
-            600,
-            GREY,
-            Align::Right,
-        );
-    }
-    skin::finish_list(c, st)
+    c
 }
 
 #[cfg(test)]
@@ -836,7 +427,7 @@ mod tests {
             (Filter::Hundred, Filter::All, Filter::Settings)
         );
         assert!(visible(&p, &pack(), Filter::Settings).is_empty());
-        assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
+        assert_eq!((pages(0), pages(18), pages(19), pages(54)), (1, 1, 2, 3));
     }
 
     #[test]
@@ -848,6 +439,7 @@ mod tests {
             let mut st = ListState {
                 filter: Filter::All,
                 page: 0,
+                cursor: 0,
                 reveal_hidden: false,
                 key: "F11".into(),
                 device: Device::Keys,
@@ -858,7 +450,7 @@ mod tests {
             let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &|_| None, st, 1.0);
             assert!(skin::list_animating(theme, &st));
             let frame = draw(&st);
-            assert_eq!((frame.w, frame.h), (1140, 890));
+            assert_eq!((frame.w, frame.h), (1440, 810));
             st.motion.clock = 2.0;
             assert!(skin::list_animating(theme, &st));
             draw(&st);
@@ -893,6 +485,7 @@ mod tests {
         let st = ListState {
             filter: Filter::All,
             page: 3,
+            cursor: 0,
             reveal_hidden: false,
             key: "F11".into(),
             device: Device::Keys,

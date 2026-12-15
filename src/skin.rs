@@ -219,6 +219,7 @@ pub fn list<'a>(
     let mut view = ListState {
         filter: st.filter,
         page: st.page,
+        cursor: st.cursor,
         reveal_hidden: st.reveal_hidden,
         key: st.key.clone(),
         device: st.device,
@@ -226,36 +227,29 @@ pub fn list<'a>(
         hundred: st.hundred.clone(),
         motion: st.motion,
     };
-    // Also tolerate callers which report the current selection as `from_*`. Remember
-    // what was actually drawn, without requiring a change in the runtime's state layout.
+    let selection = if st.filter == crate::ui::Filter::Settings { st.settings.sel } else { st.cursor };
     DRAWN.with(|last| {
         let mut last = last.borrow_mut();
+        let current = (st.filter,st.page,selection);
         if let Some(old) = last.as_mut().filter(|old| st.motion.clock >= old.clock) {
-            if old.filter != st.filter || old.page != st.page || old.sel != st.settings.sel {
-                old.from = (old.filter, old.page, old.sel);
+            if current != (old.filter,old.page,old.sel) {
+                old.from=(old.filter,old.page,old.sel);
             }
             if st.motion.from_filter == Some(st.filter) {
                 view.motion.from_filter = Some(old.from.0);
                 view.motion.from_page = old.from.1;
                 view.motion.from_sel = old.from.2;
             }
-            old.filter = st.filter;
-            old.page = st.page;
-            old.sel = st.settings.sel;
-            old.clock = st.motion.clock;
+            (old.filter,old.page,old.sel)=current;
+            old.clock=st.motion.clock;
         } else {
-            *last = Some(Drawn {
-                filter: st.filter,
-                page: st.page,
-                sel: st.settings.sel,
-                clock: st.motion.clock,
-                from: (st.filter, st.page, st.settings.sel),
-            });
+            *last=Some(Drawn{filter:st.filter,page:st.page,sel:selection,clock:st.motion.clock,from:current});
         }
     });
-    let st = &view;
+    let st=&view;
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    st.cursor.hash(&mut hasher);
     theme.tag().hash(&mut hasher);
     lang.tag().hash(&mut hasher);
     s.to_bits().hash(&mut hasher);
@@ -285,6 +279,7 @@ pub fn list<'a>(
     let stable = ListState {
         filter: st.filter,
         page: st.page,
+        cursor: st.cursor,
         reveal_hidden: st.reveal_hidden,
         key: st.key.clone(),
         device: st.device,
@@ -312,186 +307,38 @@ pub fn list<'a>(
         *cache = Some((key, c.clone()));
         c
     });
-    let (x, y, w, h, step, cols, pal) = match theme {
-        Theme::Own => (45.0, 164.0, 520.0, 69.0, 79.0, 2, crate::ui::palette()),
-        Theme::Xbox => (26.0, 158.0, 540.0, 74.0, 82.0, 2, crate::xbox::palette()),
-        Theme::PlayStation => (40.0, 164.0, 1060.0, 74.0, 82.0, 1, crate::ps::palette()),
+    let pal=match theme {
+        Theme::Own=>crate::ui::palette(),Theme::Xbox=>crate::xbox::palette(),Theme::PlayStation=>crate::ps::palette(),
     };
+    let age = (st.motion.clock - st.motion.changed_at).max(0.0);
+    let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
     if !settled {
-        let age = (st.motion.clock - st.motion.changed_at).max(0.0);
-        let tab_changed = st.motion.from_filter.is_some_and(|prev| prev != st.filter);
         if tab_changed && age < 0.28 {
-            let (ty, tw, tx, style) = match theme {
-                Theme::Own => (120.0, 1050.0, 45.0, 0),
-                Theme::Xbox => (108.0, 1088.0, 26.0, 1),
-                Theme::PlayStation => (110.0, 1060.0, 40.0, 2),
-            };
-            let mut strip =
-                c.background_strip(0, (ty * s) as usize, c.w, (38.0 * s).ceil() as usize);
+            let mut strip = c.background_strip(0,(120.0*s) as usize,c.w,(38.0*s).ceil() as usize);
             let all = pack.all_ids(p.items.keys().copied());
-            tabs(
-                &mut strip,
-                &pal,
-                lang,
-                all.len(),
-                p.unlocked_among(&all),
-                st,
-                tx * s,
-                0.0,
-                tw * s,
-                style,
-                s,
-            );
-            c.patch_region(&strip, 0, (ty * s) as usize);
+            tabs(&mut strip,&pal,lang,all.len(),p.unlocked_among(&all),st,60.0*s,0.0,1320.0*s,theme_style(theme),s);
+            c.patch_region(&strip,0,(120.0*s) as usize);
         }
-        if tab_changed
-            || st.motion.from_page != st.page
-            || matches!(
-                st.filter,
-                crate::ui::Filter::Hundred | crate::ui::Filter::Settings
-            )
-        {
-            let width = c.w as f32 - x * s * 2.0;
-            c.animate_rows(
-                x * s,
-                y * s,
-                width,
-                652.0 * s,
-                654.0 * s,
-                0.0,
-                1,
-                vec![row_motion(st, 0)],
-            );
-        } else {
-            let times = (0..per_page(theme))
-                .map(|slot| row_motion(st, slot / cols))
-                .collect();
-            c.animate_rows(
-                x * s,
-                y * s,
-                w * s,
-                h * s,
-                step * s,
-                if theme == Theme::Xbox {
-                    8.0 * s
-                } else {
-                    10.0 * s
-                },
-                cols,
-                times,
-            );
-        }
-        if st.motion.clock < 0.48 {
-            let all = pack.all_ids(p.items.keys().copied());
-            let got = p.unlocked_among(&all);
-            let frac = if theme == Theme::Xbox {
-                let total: u32 = all.iter().map(|id| crate::xbox::score(*id)).sum();
-                let earned: u32 = all
-                    .iter()
-                    .filter(|id| p.get(**id).unlocked())
-                    .map(|id| crate::xbox::score(*id))
-                    .sum();
-                earned as f32 / total.max(1) as f32
-            } else {
-                got as f32 / all.len().max(1) as f32
+        if tab_changed || st.motion.from_page!=st.page || st.motion.clock<0.36 {
+            c.animate_rows(32.0*s,164.0*s,1376.0*s,588.0*s,590.0*s,0.0,1,vec![row_motion(st,0)]);
+        } else if st.filter!=crate::ui::Filter::Settings && st.filter!=crate::ui::Filter::Hundred && age<0.2 {
+            let (x,y,w,h) = match theme {
+                Theme::Own => (48.0,656.0,1344.0,94.0),
+                Theme::Xbox => (48.0,340.0,340.0,406.0),
+                Theme::PlayStation => (960.0,170.0,432.0,576.0),
             };
-            if theme == Theme::Own {
-                let mut ring = c.background_strip(
-                    (1017.0 * s) as usize,
-                    (22.0 * s) as usize,
-                    (84.0 * s) as usize,
-                    (84.0 * s) as usize,
-                );
-                ring.arc(42.0 * s, 42.0 * s, 34.0 * s, 6.0 * s, 1.0, pal.chip);
-                ring.arc(
-                    42.0 * s,
-                    42.0 * s,
-                    34.0 * s,
-                    6.0 * s,
-                    frac * fill_motion(st),
-                    pal.accent,
-                );
-                c.patch_region(&ring, (1017.0 * s) as usize, (22.0 * s) as usize);
-            } else {
-                let (bx, by, bw, bh) = if theme == Theme::Xbox {
-                    (26.0, 86.0, 1088.0, 4.0)
-                } else {
-                    (800.0, 70.0, 300.0, 6.0)
-                };
-                progress_patch(
-                    &mut c,
-                    &pal,
-                    bx * s,
-                    by * s,
-                    bw * s,
-                    bh * s,
-                    frac * fill_motion(st),
-                );
-            }
+            c.animate_rows(x*s,y*s,w*s,h*s,600.0*s,0.0,1,vec![ease(age/0.2)]);
         }
-        let body_fill = ease(age / 0.38);
-        if age < 0.38 && (tab_changed || st.motion.from_page != st.page || st.motion.clock < 0.48) {
-            if st.filter == crate::ui::Filter::Hundred {
-                let bw = c.w as f32 - x * s * 2.0;
-                progress_patch(
-                    &mut c,
-                    &pal,
-                    x * s,
-                    (y + 96.0) * s,
-                    bw,
-                    8.0 * s,
-                    st.hundred.percent.unwrap_or(0.0) / 100.0 * body_fill,
-                );
-            } else {
-                let ids = crate::ui::visible(p, pack, st.filter);
-                for (slot, id) in ids
-                    .iter()
-                    .skip(st.page * per_page(theme))
-                    .take(per_page(theme))
-                    .enumerate()
-                {
-                    let e = p.get(*id);
-                    if !e.unlocked() && e.pct > 0 && (!pack.is_hidden(*id) || st.reveal_hidden) {
-                        let (dx, dy, barw, barh) = match theme {
-                            Theme::Own => (75.0, 57.0, 429.0, 4.0),
-                            Theme::Xbox => (80.0, 63.0, 446.0, 4.0),
-                            Theme::PlayStation => (82.0, 64.0, 744.0, 3.0),
-                        };
-                        let gap = if theme == Theme::Xbox { 8.0 } else { 10.0 };
-                        let bar_palette = Palette {
-                            accent: if theme == Theme::PlayStation {
-                                Rgba::hex(0x3d8bff)
-                            } else {
-                                pal.accent
-                            },
-                            ..pal
-                        };
-                        progress_patch(
-                            &mut c,
-                            &bar_palette,
-                            (x + (slot % cols) as f32 * (w + gap) + dx) * s,
-                            (y + (slot / cols) as f32 * step + dy) * s,
-                            barw * s,
-                            barh * s,
-                            e.pct as f32 / 100.0 * body_fill,
-                        );
-                    }
-                }
-            }
+        if st.filter == crate::ui::Filter::Hundred && age<0.38 {
+            progress_patch(&mut c,&pal,60.0*s,268.0*s,1320.0*s,8.0*s,st.hundred.percent.unwrap_or(0.0)/100.0*ease(age/0.38));
         }
-        c = finish_list(c, st);
+        c=finish_list(c,st);
     }
     if st.filter == crate::ui::Filter::Settings {
-        let age = ease((st.motion.clock - st.motion.changed_at) / 0.22);
-        let sel =
-            st.motion.from_sel as f32 + (st.settings.sel as f32 - st.motion.from_sel as f32) * age;
-        let width = c.w as f32 - x * s * 2.0;
-        let highlight = selection_surface(width, s, &pal);
-        c.patch_over(
-            &highlight,
-            (x * s) as usize,
-            ((y + sel * SETTING_STEP) * s) as usize,
-        );
+        let t=if tab_changed {1.0} else {ease(age/0.22)};
+        let sel=st.motion.from_sel as f32+(st.settings.sel as f32-st.motion.from_sel as f32)*t;
+        let highlight=selection_surface(1130.0*s,s,&pal);
+        c.patch_over(&highlight,(155.0*s) as usize,((172.0+sel*SETTING_STEP)*s) as usize);
     }
     c.finish_patches();
     c
@@ -776,18 +623,12 @@ pub fn footer(
     } else if st.filter == crate::ui::Filter::Hundred {
         vec![(tabs, w.hint_filter), (close, w.hint_close)]
     } else {
-        vec![
-            (
-                if pad {
-                    vec![Press::Dpad(input::LEFT | input::RIGHT)]
-                } else {
-                    vec![Press::Key("PgUp"), Press::Key("PgDn")]
-                },
-                w.hint_pages,
-            ),
-            (tabs, w.hint_filter),
-            (close, w.hint_close),
-        ]
+        let arrows = if pad { vec![Press::Dpad(input::LEFT | input::RIGHT | input::UP | input::DOWN)] }
+            else {vec![Press::Key("←"),Press::Key("↑"),Press::Key("↓"),Press::Key("→")]};
+        let mut group=vec![(arrows,sw.hint_choose)];
+        if !pad {group.push((vec![Press::Key("PgUp"), Press::Key("PgDn")], w.hint_pages));}
+        group.extend([(tabs,w.hint_filter),(close,w.hint_close)]);
+        group
     };
     let mut kx = x;
     for (presses, what) in hints {
@@ -821,7 +662,7 @@ pub fn footer(
 }
 
 // Leave the bottom 58 units free for confirmation and key capture messages.
-const SETTING_STEP: f32 = 43.0;
+const SETTING_STEP: f32 = 39.0;
 const SETTING_HEIGHT: f32 = SETTING_STEP - 3.0;
 
 /// One line of the settings page.
@@ -1257,29 +1098,14 @@ pub fn tabs(
     let (bx, bw) = positions[cur];
     let (ix, iw) = (ax + (bx - ax) * t, aw + (bw - aw) * t);
     if style == 1 {
-        c.rrect(ix, y + 34.0 * s, iw, 3.0 * s, 1.5 * s, pal.accent);
+        c.rrect(ix, y + 34.0 * s, iw, 4.0 * s, 2.0 * s, pal.accent);
+    } else if style == 0 {
+        c.rrect(ix,y,iw,34.0*s,7.0*s,Paint::Linear(Rgba::hex(0x52fff0),Rgba::hex(0x60cbff),ix,y,ix+iw,y));
     } else {
-        c.rrect(
-            ix,
-            y,
-            iw,
-            34.0 * s,
-            17.0 * s,
-            Paint::Linear(
-                pal.accent,
-                pal.accent.mix(pal.on_accent, 0.15),
-                ix,
-                y,
-                ix,
-                y + 34.0 * s,
-            ),
-        );
+        c.rrect(ix,y,iw,34.0*s,17.0*s,pal.accent);
     }
     for (i, (_, text)) in labels.iter().enumerate() {
         let (tx, tw) = positions[i];
-        if style == 0 && i != cur {
-            c.rrect_line(tx, y, tw, 34.0 * s, 17.0 * s, 1.0 * s, pal.line);
-        }
         let center = tx + tw * 0.5;
         let coverage = ((center - ix).min(ix + iw - center) / (tw * 0.38)).clamp(0.0, 1.0);
         let col = if style == 1 {
@@ -1544,4 +1370,47 @@ pub fn hundred_body<'a>(
         pal.dim,
         Align::Center,
     );
+}
+
+fn theme_style(theme:Theme)->u8 {
+    match theme { Theme::Own=>0,Theme::Xbox=>1,Theme::PlayStation=>2 }
+}
+
+/// Dynamic content starts below the header. The snapshot underneath also supplies
+/// the background for the moving indicator and row transitions.
+#[allow(clippy::too_many_arguments)]
+pub fn body<'a>(c:&mut Canvas, theme:Theme,pal:&Palette,lang:Lang,pack:&Pack,p:&Progress,icons:&dyn Fn(u32)->Option<&'a Image>,st:&ListState,s:f32) -> Vec<u32> {
+    let all=pack.all_ids(p.items.keys().copied());
+    let words=crate::i18n::words(lang);
+    let ids=crate::ui::visible(p,pack,st.filter);
+    if let Some(ms)=st.hundred.time.total {
+        c.text(&crate::i18n::time_words(lang).summary(ms),990.0*s,118.0*s,390.0*s,38.0*s,18.0*s,600,pal.text,Align::Right);
+    }
+    c.mark_underlay();
+    tabs(c,pal,lang,all.len(),p.unlocked_among(&all),st,60.0*s,120.0*s,1320.0*s,theme_style(theme),s);
+    c.rrect(60.0*s,754.0*s,1320.0*s,s,0.0,pal.line);
+    footer(c,pal,60.0*s,771.0*s,st,lang,s);
+    match st.filter {
+        crate::ui::Filter::Settings=>settings_motion(c,pal,155.0*s,172.0*s,1130.0*s,576.0*s,st,s),
+        crate::ui::Filter::Hundred=>hundred_body(c,pal,60.0*s,172.0*s,1320.0*s,576.0*s,&st.hundred,lang,icons,s),
+        _=>{
+            let n=pages(theme,ids.len());
+            c.text(&crate::i18n::fill(words.page,st.page.min(n-1)+1,n),1110.0*s,769.0*s,270.0*s,28.0*s,16.0*s,600,pal.sub,Align::Right);
+            if ids.is_empty(){
+                c.text(if pack.ids.is_empty(){words.no_pack}else{words.empty},80.0*s,350.0*s,1280.0*s,110.0*s,24.0*s,400,pal.sub,Align::Center);
+            }
+        }
+    }
+    ids.into_iter().skip(st.page*per_page(theme)).take(per_page(theme)).collect()
+}
+
+pub fn status(lang:Lang,p:&Progress,id:u32,secret:bool)->String {
+    let e=p.get(id);
+    if e.unlocked() {
+        crate::i18n::date(lang,e.unlocked_at)
+    } else if !secret && e.pct>0 {
+        crate::ui::progress_text(id,e.pct,lang)
+    } else {
+        crate::i18n::words(lang).locked.into()
+    }
 }
