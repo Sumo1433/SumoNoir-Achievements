@@ -127,7 +127,12 @@ pub fn toast(w: &Words, id: u32, name: &str, icon: Option<&Image>, s: f32, open:
         c.rrect_line(x, y, bw, h, h / 2.0, s, WHITE.a(0.13));
         let tx = cx + 47.0 * s;
         let tw = width - 132.0 * s;
-        c.opacity(ease_out((open - 0.26) / 0.46));
+        // Fade the label in once both lines fit, including long translated names.
+        let need = crate::text::width(&line, 19.0 * s, 700)
+            .max(crate::text::width(w.unlocked_toast, 16.0 * s, 400))
+            .min(tw);
+        let room = (x + bw - tx - need - 14.0 * s) / (14.0 * s);
+        c.opacity(ease_out((open - 0.26) / 0.46) * room.clamp(0.0, 1.0));
         c.text(
             w.unlocked_toast,
             tx,

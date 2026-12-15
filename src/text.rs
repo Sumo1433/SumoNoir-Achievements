@@ -13,7 +13,7 @@ pub struct Mask {
 mod imp {
     use super::Mask;
     use crate::win::*;
-    use std::ffi::c_void;
+    use std::{cell::RefCell, collections::HashMap, ffi::c_void, rc::Rc};
 
     const DT_CALCRECT: u32 = 0x400;
     const DT_SINGLELINE: u32 = 0x20;
@@ -25,6 +25,25 @@ mod imp {
         old: HANDLE,
     }
     impl Dc {
+        // Measuring, ellipsizing and rendering a label all use the same font.
+        // The bitmap is always deselected before returning a mask.
+        fn cached(px: f32, weight: u16) -> Rc<Self> {
+            thread_local! {
+                static FONTS:RefCell<HashMap<(i32,u16),Rc<Dc>>>=RefCell::new(HashMap::new());
+            }
+            FONTS.with(|fonts| {
+                let mut fonts = fonts.borrow_mut();
+                let key = ((px * 2.0).round() as i32, weight);
+                if fonts.len() >= 48 && !fonts.contains_key(&key) {
+                    fonts.clear();
+                }
+                Rc::clone(
+                    fonts
+                        .entry(key)
+                        .or_insert_with(|| Rc::new(Dc::new(px, weight))),
+                )
+            })
+        }
         fn new(px: f32, weight: u16) -> Dc {
             unsafe {
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
@@ -76,12 +95,12 @@ mod imp {
 
     pub fn width(s: &str, px: f32, weight: u16) -> f32 {
         let w: Vec<u16> = s.encode_utf16().collect();
-        Dc::new(px, weight).size(&w).0 as f32 * 0.5
+        Dc::cached(px, weight).size(&w).0 as f32 * 0.5
     }
 
     pub fn render(s: &str, px: f32, weight: u16) -> Mask {
         let t: Vec<u16> = s.encode_utf16().collect();
-        let d = Dc::new(px, weight);
+        let d = Dc::cached(px, weight);
         let (w, h) = d.size(&t);
         // At small sizes GDI can return binary glyphs even with antialiasing.
         // Draw once at twice the resolution, then cache the reduced coverage.

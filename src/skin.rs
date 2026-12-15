@@ -123,7 +123,9 @@ pub fn toast(
             );
         }
     }
-    if (rare || hidden) && (theme != Theme::Xbox || open > 0.25) {
+    // The large diamond already identifies the rare Xbox badge until art replaces it.
+    let badge = hidden || (rare && (theme != Theme::Xbox || (icon.is_some() && open > 0.64)));
+    if badge && (theme != Theme::Xbox || open > 0.25) {
         let (x, y) = (cx + r * 0.72, cy + r * 0.68);
         let dark = Rgba::hex(0x181926);
         let colour = if hidden {
@@ -143,7 +145,7 @@ pub fn toast(
     if phase > 0.0 && phase < 1.0 {
         let (x, y, bw, bh, rad, strength) = match theme {
             Theme::Own => (18.0, 18.0, 540.0, 96.0, 24.0, 0.16),
-            Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.25),
+            Theme::Xbox => (cx / s - 33.0, 15.0, 66.0, 66.0, 33.0, 0.21),
             Theme::PlayStation => (24.0, 24.0, 60.0, 60.0, 5.0, 0.22),
         };
         c.sheen(x * s, y * s, bw * s, bh * s, rad * s, phase, strength);
@@ -685,8 +687,7 @@ fn face(c: &mut Canvas, pal: &Palette, x: f32, y: f32, button: u16, device: Devi
                 c.line(cx - k, cy + k, cx + k, cy - k, 2.0 * s, pal.text);
             }
             _ => {
-                c.circle(cx, cy, k * 1.1, pal.text);
-                c.circle(cx, cy, k * 1.1 - 2.0 * s, pal.chip);
+                c.arc(cx, cy, k * 1.18, (2.0 * s).max(1.1), 1.0, pal.text);
             }
         }
     } else {
