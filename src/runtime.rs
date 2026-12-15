@@ -58,7 +58,7 @@ fn pick_dir(ach: Option<&str>, larp_data: Option<&str>, local: &Path) -> (PathBu
 
 /// Where the game keeps its saves: larp's data folder, then the default ones of larp and VIctory.
 fn save_roots() -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = ["LARP_DATA_DIR", "BOGDY_DATA_DIR", "DARNER_DATA_DIR", "VICTORY_DATA_DIR"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).collect();
+    let mut roots: Vec<PathBuf> = ["LARP_DATA_DIR", "BOGDY_DATA_DIR", "DARNER_DATA_DIR", "VICTORY_DATA_DIR", "JAXE_DATA_DIR"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).collect();
     // where larp, Vodka, bogdy and JustCity keep data when no variable is set
     roots.extend([local().join("larp").join("data"), local().join("bogdy").join("data"), local().join("JustCity").join("data"), local().join("victory")]);
     roots.into_iter().map(|d| d.join("7952987A").join("saves")).collect()

@@ -155,6 +155,7 @@ The mod needs a port that loads DLLs from a `mods` folder and runs the game's ow
 | larp-amd | 4.6.1 | `bin\mods`, beside `larp.exe` |
 | victory-bogdy | 2.0.0 | `mods` beside `victory-amd.exe` |
 | JustCity | 0.1.5 | `%LOCALAPPDATA%\JustCity\mods` |
+| Jaxe | 2026.12.15.1 | `Jaxe\mods` |
 
 On each of these the mod loads and hears the game. Full play, with the list, notifications and settings, was checked on larp 1.3.0 and Vodka 0.6.3, there also with ViceHook and Kerosene.
 
