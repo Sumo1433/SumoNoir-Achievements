@@ -8,16 +8,21 @@ use crate::pack::Pack;
 use crate::progress::Progress;
 use crate::skin::{self, Palette, SettingsView};
 
-const PINK: Rgba = Rgba::hex(0xff439b);
-const AQUA: Rgba = Rgba::hex(0x62eee0);
-const INK: Rgba = Rgba::hex(0x111326);
-const LINE: Rgba = Rgba(0.9, 0.84, 1.0, 0.13);
-const GOLD: Rgba = Rgba::hex(0xffcf7d);
-const GOLD_DEEP: Rgba = PINK;
-const WHITE: Rgba = Rgba::hex(0xfff9ff);
-const GREY: Rgba = Rgba::hex(0xd3d4e5);
-const DIM: Rgba = Rgba::hex(0xb9b2ce);
-const TRACK: Rgba = Rgba::hex(0x393750);
+// The mod's own look: night violet panels, gold for what is earned.
+const PANEL_TOP: Rgba = Rgba::hex(0x282137);
+const PANEL_BOTTOM: Rgba = Rgba::hex(0x121118);
+const CARD_TOP: Rgba = Rgba::hex(0x26232f);
+const CARD_BOTTOM: Rgba = Rgba::hex(0x1e1c26);
+const CARD_DONE_TOP: Rgba = Rgba::hex(0x393128);
+const LINE: Rgba = Rgba(1.0, 1.0, 1.0, 0.07);
+const GOLD: Rgba = Rgba::hex(0xf4c25b);
+const GOLD_DEEP: Rgba = Rgba::hex(0xd9822b);
+const VIOLET: Rgba = Rgba::hex(0x8b5cf6);
+const WHITE: Rgba = Rgba::hex(0xf5f3fa);
+const GREY: Rgba = Rgba::hex(0xa6a2b5);
+const DIM: Rgba = Rgba::hex(0x6d697c);
+const TRACK: Rgba = Rgba::hex(0x3a3746);
+const SHADOW: Rgba = Rgba(0.0, 0.0, 0.0, 0.55);
 
 fn gold(x0: f32, y0: f32, x1: f32, y1: f32) -> Paint {
     Paint::Linear(GOLD, GOLD_DEEP, x0, y0, x1, y1)
@@ -96,6 +101,20 @@ fn polygon(c: &mut Canvas, pts: &[(f32, f32)], paint: Paint) {
     });
 }
 
+/// A padlock, for a hidden achievement that is still locked.
+fn lock(c: &mut Canvas, cx: f32, cy: f32, s: f32, col: Rgba) {
+    c.arc(cx, cy - s * 0.12, s * 0.3, s * 0.09, 1.0, col);
+    c.rrect(
+        cx - s * 0.36,
+        cy - s * 0.1,
+        s * 0.72,
+        s * 0.52,
+        s * 0.08,
+        col,
+    );
+    c.circle(cx, cy + s * 0.12, s * 0.07, Rgba::hex(0x1e1c26));
+}
+
 fn check(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
     let t = r * 0.26;
     c.line(
@@ -116,6 +135,11 @@ fn check(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
     );
 }
 
+fn upper(s: &str) -> String {
+    s.to_uppercase()
+}
+
+/// The unlock toast.
 pub fn toast(
     w: &Words,
     name: &str,
@@ -124,81 +148,101 @@ pub fn toast(
     total: usize,
     s: f32,
 ) -> Canvas {
-    let mut c = Canvas::new((444.0 * s).ceil() as usize, (88.0 * s).ceil() as usize);
-    let (x, y, bw, bh) = (8.0 * s, 8.0 * s, 428.0 * s, 72.0 * s);
-    c.shadow(x, y, bw, bh, 8.0 * s, 8.0 * s, INK.a(0.55));
+    let _font = crate::text::own_font();
+    let pad = 18.0 * s;
+    let (bw, bh) = (540.0 * s, 96.0 * s);
+    let mut c = Canvas::new(
+        (bw + pad * 2.0).ceil() as usize,
+        (bh + pad * 2.0).ceil() as usize,
+    );
+    let (x, y) = (pad, pad);
+    c.shadow(x, y + 4.0 * s, bw, bh, bh / 2.0, 14.0 * s, SHADOW);
     c.rrect(
         x,
         y,
         bw,
         bh,
-        8.0 * s,
-        Paint::Linear(Rgba::hex(0x34213f), INK, x, y, x + bw, y),
+        bh / 2.0,
+        Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x, y, x, y + bh),
     );
-    c.rrect_line(
-        x,
-        y,
-        bw,
-        bh,
-        8.0 * s,
-        s,
-        Paint::Linear(PINK.a(0.60), AQUA.a(0.60), x, y, x + bw, y),
+    c.rrect_line(x, y, bw, bh, bh / 2.0, 1.2 * s, LINE);
+    // icon in a gold ring
+    let (icx, icy, ir) = (x + bh / 2.0, y + bh / 2.0, bh / 2.0 - 12.0 * s);
+    c.circle(
+        icx,
+        icy,
+        ir + 3.0 * s,
+        gold(icx - ir, icy - ir, icx + ir, icy + ir),
     );
-    if let Some(img) = icon {
-        c.image(img, 18.0 * s, 18.0 * s, 52.0 * s, 5.0 * s, false);
-    } else {
-        emblem(&mut c, 44.0 * s, 44.0 * s, 24.0 * s, true);
+    match icon {
+        Some(img) => {
+            c.circle(icx, icy, ir, PANEL_BOTTOM);
+            c.image(img, icx - ir, icy - ir, ir * 2.0, ir, false);
+        }
+        None => emblem(&mut c, icx, icy, ir, true),
     }
+    let tx = x + bh + 4.0 * s;
+    let right = 88.0 * s;
+    let tw = bw - (tx - x) - right;
     c.text(
-        w.unlocked_toast,
-        83.0 * s,
-        16.0 * s,
-        271.0 * s,
-        20.0 * s,
-        14.0 * s,
-        400,
-        AQUA,
+        &upper(w.unlocked_toast),
+        tx,
+        y + 18.0 * s,
+        tw,
+        24.0 * s,
+        14.5 * s,
+        700,
+        GOLD,
         Align::Left,
     );
-    c.caption(
+    c.text(
         name,
-        83.0 * s,
-        35.0 * s,
-        271.0 * s,
-        37.0 * s,
-        20.0 * s,
+        tx,
+        y + 42.0 * s,
+        tw,
+        36.0 * s,
+        23.0 * s,
         600,
         WHITE,
         Align::Left,
     );
-    c.text(
-        &format!("{got}/{total}"),
-        364.0 * s,
-        26.0 * s,
-        56.0 * s,
-        24.0 * s,
-        14.0 * s,
-        500,
-        WHITE,
-        Align::Center,
-    );
-    progress_bar(&mut c, 364.0 * s, 55.0 * s, 56.0 * s, 3.0 * s, got, total);
-    c
-}
-
-fn progress_bar(c: &mut Canvas, x: f32, y: f32, width: f32, h: f32, got: usize, total: usize) {
-    c.rrect(x, y, width, h, h / 2.0, TRACK);
-    if got > 0 {
-        let fill = width * got as f32 / total.max(1) as f32;
-        c.rrect(
-            x,
-            y,
-            fill,
-            h,
-            h / 2.0,
-            Paint::Linear(PINK, AQUA, x, y, x + fill, y),
+    if total > 0 {
+        let cx = x + bw - right / 2.0 - 14.0 * s;
+        let cy = y + bh / 2.0;
+        let r = 27.0 * s;
+        c.arc(cx, cy, r, 4.0 * s, 1.0, TRACK);
+        c.arc(
+            cx,
+            cy,
+            r,
+            4.0 * s,
+            got as f32 / total as f32,
+            gold(cx - r, cy, cx + r, cy),
+        );
+        c.text(
+            &format!("{got}"),
+            cx - r,
+            cy - 15.0 * s,
+            r * 2.0,
+            20.0 * s,
+            15.5 * s,
+            700,
+            WHITE,
+            Align::Center,
+        );
+        c.text(
+            &format!("/{total}"),
+            cx - r,
+            cy + 1.0 * s,
+            r * 2.0,
+            14.0 * s,
+            11.0 * s,
+            600,
+            GREY,
+            Align::Center,
         );
     }
+    c
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -225,8 +269,17 @@ impl Filter {
     }
 }
 
-pub const COLUMNS: usize = 8;
-pub const PER_PAGE: usize = COLUMNS * 4;
+pub const PER_COLUMN: usize = 8;
+pub const PER_PAGE: usize = PER_COLUMN * 2;
+
+/// The history occupies two slots on the first page only.
+pub fn history_slots(filter: Filter, got: usize) -> usize {
+    if skin::has_recent(filter, got) {
+        2
+    } else {
+        0
+    }
+}
 
 /// Keep the pack order except in the unlock history. Equal timestamps retain pack order.
 pub fn visible(p: &Progress, pack: &Pack, filter: Filter) -> Vec<u32> {
@@ -269,12 +322,9 @@ pub fn navigate(
 
 #[test]
 fn navigation_handles_partial_pages_and_live_filters() {
-    assert_eq!(navigate(0, 31, 54, PER_PAGE, 1, 0), (1, 0));
-    assert_eq!(navigate(0, 31, 54, PER_PAGE, 0, 1), (1, 21));
-    assert_eq!(
-        navigate(1, 1, 54, PER_PAGE, -(COLUMNS as isize), 0),
-        (0, 25)
-    );
+    assert_eq!(navigate(0, 15, 54, PER_PAGE, 1, 0), (1, 0));
+    assert_eq!(navigate(2, 15, 54, PER_PAGE, 0, 1), (3, 5));
+    assert_eq!(navigate(1, 0, 54, PER_PAGE, -1, 0), (0, 15));
     assert_eq!(navigate(1, 1, 0, PER_PAGE, 0, 0), (0, 0));
 }
 
@@ -379,10 +429,10 @@ const OWN: Palette = Palette {
     text: WHITE,
     sub: GREY,
     dim: DIM,
-    accent: AQUA,
+    accent: GOLD,
     on_accent: Rgba::hex(0x1a1720),
-    pick: Rgba(0.2, 0.85, 1.0, 0.16),
-    round: 5.0,
+    pick: Rgba(0.96, 0.76, 0.36, 0.10),
+    round: 8.0,
 };
 
 /// The tabs: each filter with its count, then the settings.
@@ -401,6 +451,64 @@ pub fn palette() -> Palette {
     OWN
 }
 
+/// A single strip above the cards, in the same order as the Unlocked tab.
+fn history<'a>(
+    c: &mut Canvas,
+    lang: Lang,
+    pack: &Pack,
+    p: &Progress,
+    icons: &dyn Fn(u32) -> Option<&'a Image>,
+    s: f32,
+) {
+    let w = i18n::words(lang);
+    let (x, y, width, h) = (42.0 * s, 174.0 * s, 1050.0 * s, 74.0 * s);
+    c.rrect(x, y, width, h, 14.0 * s, OWN.pick.a(0.045));
+    let title = crate::text::width(w.recent, 15.0 * s, 600) + 34.0 * s;
+    c.text(w.recent, x, y, title, h, 15.0 * s, 600, GOLD, Align::Center);
+    let recent = visible(p, pack, Filter::Unlocked);
+    let step = (width - title) / recent.len().clamp(1, 3) as f32;
+    for (i, id) in recent.into_iter().take(3).enumerate() {
+        let left = x + title + i as f32 * step;
+        c.rrect(left, y + 17.0 * s, s, 40.0 * s, 0.0, LINE);
+        let ix = left + 16.0 * s;
+        if let Some(img) = icons(id) {
+            c.image(img, ix, y + 15.0 * s, 44.0 * s, 10.0 * s, false);
+        } else {
+            emblem(c, ix + 22.0 * s, y + h * 0.5, 21.0 * s, true);
+        }
+        let tx = ix + 56.0 * s;
+        let tw = step - 84.0 * s;
+        let at = p.get(id).unlocked_at;
+        let name = label(w, pack, p, id, false).0;
+        let ny = if at > 1 { 14.0 } else { 25.0 };
+        c.text(
+            &name,
+            tx,
+            y + ny * s,
+            tw,
+            24.0 * s,
+            16.0 * s,
+            600,
+            WHITE,
+            Align::Left,
+        );
+        if at > 1 {
+            c.text(
+                &i18n::date(lang, at),
+                tx,
+                y + 38.0 * s,
+                tw,
+                22.0 * s,
+                14.0 * s,
+                400,
+                GREY,
+                Align::Left,
+            );
+        }
+    }
+}
+
+/// The list.
 pub fn list<'a>(
     lang: Lang,
     pack: &Pack,
@@ -409,237 +517,308 @@ pub fn list<'a>(
     st: &ListState,
     s: f32,
 ) -> Canvas {
-    use crate::config::Theme;
-    let mut c = Canvas::scene(Theme::Own, s);
     let w = i18n::words(lang);
-    let all = pack.all_ids(p.items.keys().copied());
-    let got = p.unlocked_among(&all);
-    let frac = got as f32 / all.len().max(1) as f32;
-    // Soften the palms behind the tabs and fade the mask out before the list.
-    c.fill(
-        0.0,
-        0.0,
-        755.0 * s,
-        120.0 * s,
-        Paint::Linear(INK.a(0.72), INK.a(0.0), 580.0 * s, 0.0, 755.0 * s, 0.0),
-        |_, y| ((120.0 * s - y) / (25.0 * s)).clamp(0.0, 1.0),
+    let _font = crate::text::own_font();
+    let pad = 22.0 * s;
+    let (cw, ch, gap) = (520.0 * s, 74.0 * s, 10.0 * s);
+    let head = 104.0 * s;
+    let tabs = 50.0 * s;
+    let foot = 56.0 * s;
+    let bw = pad * 2.0 + cw * 2.0 + gap;
+    let bh = head + tabs + (ch + gap) * PER_COLUMN as f32 - gap + foot + pad;
+    let m = 20.0 * s; // room for the shadow
+    let mut c = Canvas::new(
+        (bw + m * 2.0).ceil() as usize,
+        (bh + m * 2.0).ceil() as usize,
     );
-    // Fade the skyline into the panel before the first row of achievements.
+    let (x0, y0) = (m, m);
+    c.shadow(x0, y0 + 6.0 * s, bw, bh, 22.0 * s, 18.0 * s, SHADOW);
     c.rrect(
-        0.0,
-        0.0,
-        1440.0 * s,
-        120.0 * s,
-        0.0,
-        Paint::Linear(INK.a(0.27), INK.a(0.89), 0.0, 49.0 * s, 0.0, 118.0 * s),
+        x0,
+        y0,
+        bw,
+        bh,
+        22.0 * s,
+        Paint::Linear(PANEL_TOP.a(0.97), PANEL_BOTTOM.a(0.97), x0, y0, x0, y0 + bh),
     );
-    c.rrect(
-        0.0,
-        120.0 * s,
-        1440.0 * s,
-        690.0 * s,
-        0.0,
-        Paint::Linear(INK.a(0.89), INK.a(0.48), 0.0, 120.0 * s, 0.0, 650.0 * s),
-    );
-    c.mark_underlay();
+    c.rrect_line(x0, y0, bw, bh, 22.0 * s, 1.2 * s, LINE);
 
-    let title_w = c.text(
-        w.title,
-        60.0 * s,
-        14.0 * s,
-        410.0 * s,
-        48.0 * s,
-        34.0 * s,
-        600,
+    let all = pack.all_ids(p.items.keys().copied());
+    let total = all.len();
+    let got = p.unlocked_among(&all);
+    let frac = if total > 0 {
+        got as f32 / total as f32
+    } else {
+        0.0
+    };
+
+    // header
+    let hx = x0 + pad;
+    emblem(&mut c, hx + 26.0 * s, y0 + 50.0 * s, 26.0 * s, true);
+    c.text(
+        "Achievements",
+        hx + 66.0 * s,
+        y0 + 22.0 * s,
+        600.0 * s,
+        40.0 * s,
+        31.0 * s,
+        700,
         WHITE,
         Align::Left,
     );
+    let mut sub = if pack.dir.is_none() && pack.label.is_empty() {
+        format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), w.no_pack)
+    } else if pack.label.is_empty() {
+        i18n::fill(w.n_of_m, got, total)
+    } else {
+        format!("{}  ·  {}", i18n::fill(w.n_of_m, got, total), pack.label)
+    };
+    if let Some(ms) = st.hundred.time.total {
+        sub.push_str("  ·  ");
+        sub.push_str(&i18n::time_words(lang).summary(ms));
+    }
     c.text(
-        &pack.label,
-        80.0 * s + title_w,
-        19.0 * s,
-        260.0 * s,
-        44.0 * s,
+        &sub,
+        hx + 66.0 * s,
+        y0 + 60.0 * s,
+        890.0 * s,
+        26.0 * s,
         16.0 * s,
         400,
         GREY,
         Align::Left,
     );
+    // completion ring
+    let (rx, ry, rr) = (x0 + bw - pad - 36.0 * s, y0 + 50.0 * s, 34.0 * s);
+    c.arc(rx, ry, rr, 6.0 * s, 1.0, TRACK);
+    c.arc(
+        rx,
+        ry,
+        rr,
+        6.0 * s,
+        frac,
+        gold(rx - rr, ry - rr, rx + rr, ry + rr),
+    );
     c.text(
-        &i18n::fill(w.n_of_m, got, all.len()),
-        1140.0 * s,
+        &format!("{}%", (frac * 100.0).floor() as u32),
+        rx - rr,
+        ry - 14.0 * s,
+        rr * 2.0,
+        28.0 * s,
         17.0 * s,
-        162.0 * s,
-        30.0 * s,
-        18.0 * s,
-        400,
+        700,
         WHITE,
-        Align::Left,
+        Align::Center,
     );
-    c.text(
-        &format!("{}%", (frac * 100.0).round() as u32),
-        1302.0 * s,
-        17.0 * s,
-        78.0 * s,
-        30.0 * s,
-        21.0 * s,
-        600,
-        AQUA,
-        Align::Right,
+    // a line under the header, gold into violet
+    let ly = y0 + head - 6.0 * s;
+    c.rrect(
+        hx,
+        ly,
+        bw - pad * 2.0,
+        2.0 * s,
+        1.0 * s,
+        Paint::Linear(GOLD.a(0.8), VIOLET.a(0.0), hx, ly, hx + bw - pad * 2.0, ly),
     );
-    progress_bar(
+
+    c.mark_underlay();
+    skin::tabs(
         &mut c,
-        1140.0 * s,
-        53.0 * s,
-        240.0 * s,
-        3.0 * s,
+        &OWN,
+        lang,
+        total,
         got,
-        all.len(),
+        st,
+        hx,
+        y0 + head + 6.0 * s,
+        bw - pad * 2.0,
+        0,
+        s,
     );
-    let ids = skin::body(&mut c, Theme::Own, &OWN, lang, pack, p, icons, st, s);
-    let cursor = st.cursor.min(ids.len().saturating_sub(1));
-    let top = if skin::has_recent(st.filter, got) {
-        216.0
-    } else {
-        124.0
-    };
-    for (slot, &id) in ids.iter().enumerate() {
-        let e = p.get(id);
-        let lit = e.unlocked();
-        let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
-        let selected = cursor == slot;
-        let x = (60 + 166 * (slot % COLUMNS)) as f32 * s;
-        let y = (top + 116.0 * (slot / COLUMNS) as f32) * s;
-        let (bw, bh) = (158.0 * s, 108.0 * s);
-        let cx = x + bw * 0.5;
-        let radius = 6.0 * s;
-        if selected {
-            c.shadow(x, y, bw, bh, radius, 6.0 * s, AQUA.a(0.19));
-        }
-        let tint = if selected {
-            0x244556
-        } else if lit {
-            0x44314f
-        } else {
-            0x292842
+
+    // cards
+    let ids = visible(p, pack, st.filter);
+    let gy = y0 + head + tabs;
+    if st.filter == Filter::Settings {
+        skin::settings_motion(
+            &mut c,
+            &OWN,
+            hx,
+            gy,
+            bw - pad * 2.0,
+            (ch + gap) * PER_COLUMN as f32,
+            st,
+            s,
+        );
+    } else if st.filter == Filter::Hundred {
+        skin::hundred_body(
+            &mut c,
+            crate::config::Theme::Own,
+            &OWN,
+            hx,
+            gy,
+            bw - pad * 2.0,
+            (ch + gap) * PER_COLUMN as f32,
+            &st.hundred,
+            lang,
+            icons,
+            s,
+        );
+    } else if ids.is_empty() {
+        c.text(
+            w.empty,
+            x0,
+            gy,
+            bw,
+            (ch + gap) * PER_COLUMN as f32,
+            20.0 * s,
+            400,
+            DIM,
+            Align::Center,
+        );
+    }
+    let reserved = history_slots(st.filter, got);
+    let page_count = pages(ids.len() + reserved);
+    let page = st.page.min(page_count - 1);
+    if reserved != 0 && page == 0 {
+        history(&mut c, lang, pack, p, icons, s);
+    }
+    for slot in 0..PER_PAGE {
+        let Some(index) = (page * PER_PAGE + slot).checked_sub(reserved) else {
+            continue;
         };
+        let Some(&id) = ids.get(index) else { break };
+        let e = p.get(id);
+        let done = e.unlocked();
+        let (name, desc, secret) = label(w, pack, p, id, st.reveal_hidden);
+        // row by row, like reading
+        let x = x0 + pad + (slot % 2) as f32 * (cw + gap);
+        let y = gy + (slot / 2) as f32 * (ch + gap);
+        let top = if done { CARD_DONE_TOP } else { CARD_TOP };
         c.rrect(
             x,
             y,
-            bw,
-            bh,
-            radius,
-            Paint::Linear(Rgba::hex(tint).a(0.85), INK.a(0.66), x, y, x, y + bh),
+            cw,
+            ch,
+            14.0 * s,
+            Paint::Linear(top, CARD_BOTTOM, x, y, x, y + ch),
         );
         c.rrect_line(
             x,
             y,
-            bw,
-            bh,
-            radius,
-            if selected { 1.5 * s } else { s },
-            if selected {
-                AQUA
-            } else if lit {
-                PINK.a(0.26)
-            } else {
-                LINE
-            },
+            cw,
+            ch,
+            14.0 * s,
+            1.0 * s,
+            if done { GOLD.a(0.22) } else { LINE },
         );
-        let size = 56.0 * s;
-        let icon_y = y + 7.0 * s;
+
+        let isz = 56.0 * s;
+        let (ix, iy) = (x + 11.0 * s, y + (ch - isz) / 2.0);
+        let (icx, icy) = (ix + isz / 2.0, iy + isz / 2.0);
         if secret {
-            skin::lock(&mut c, cx, icon_y + size * 0.5, 34.0 * s, DIM, INK, false);
+            c.rrect(ix, iy, isz, isz, 12.0 * s, TRACK);
+            lock(&mut c, icx, icy, isz * 0.62, DIM);
         } else if let Some(img) = icons(id) {
-            c.image(
-                img,
-                cx - size * 0.5,
-                icon_y,
-                size,
-                5.0 * s,
-                !lit && !selected,
-            );
+            if done {
+                c.rrect(
+                    ix - 2.5 * s,
+                    iy - 2.5 * s,
+                    isz + 5.0 * s,
+                    isz + 5.0 * s,
+                    14.0 * s,
+                    gold(ix, iy, ix + isz, iy + isz),
+                );
+            }
+            c.image(img, ix, iy, isz, 12.0 * s, !done);
         } else {
-            emblem(&mut c, cx, icon_y + size * 0.5, size * 0.41, lit);
+            emblem(&mut c, icx, icy, isz / 2.0, done);
         }
-        if lit {
-            check(&mut c, x + bw - 15.0 * s, y + 15.0 * s, 10.0 * s, AQUA);
-        } else if !secret && e.pct > 0 {
+        if done {
+            let (bx, by, br) = (ix + isz - 3.0 * s, iy + isz - 3.0 * s, 10.0 * s);
+            c.circle(bx, by, br + 2.5 * s, CARD_BOTTOM);
+            c.circle(bx, by, br, gold(bx - br, by - br, bx + br, by + br));
+            check(&mut c, bx, by, br, Rgba::hex(0x1a1720));
+        }
+
+        let tx = ix + isz + 14.0 * s;
+        let right = 112.0 * s;
+        let has_bar = !done && e.pct > 0 && !secret;
+        // without a description the name sits in the middle (or above the bar)
+        let ny = if desc.is_empty() {
+            y + (ch - 26.0 * s) / 2.0 - if has_bar { 6.0 * s } else { 0.0 }
+        } else {
+            y + 12.0 * s
+        };
+        c.text(
+            &name,
+            tx,
+            ny,
+            cw - (tx - x) - right,
+            26.0 * s,
+            18.0 * s,
+            600,
+            if secret { GREY } else { WHITE },
+            Align::Left,
+        );
+        c.text(
+            &desc,
+            tx,
+            y + 38.0 * s,
+            cw - (tx - x) - 14.0 * s,
+            22.0 * s,
+            14.0 * s,
+            400,
+            if secret { DIM } else { GREY },
+            Align::Left,
+        );
+        let rx = x + cw - right - 12.0 * s;
+        if done && e.unlocked_at > 1 {
             c.text(
-                &format!("{}%", e.pct),
-                x + bw - 47.0 * s,
-                y + 6.0 * s,
-                39.0 * s,
-                18.0 * s,
-                13.0 * s,
-                400,
-                AQUA,
+                &i18n::date(lang, e.unlocked_at),
+                rx,
+                ny,
+                right,
+                26.0 * s,
+                13.5 * s,
+                600,
+                GOLD.a(0.9),
                 Align::Right,
             );
-            c.rrect(
-                x + 10.0 * s,
-                y + bh - 4.0 * s,
-                (bw - 20.0 * s) * e.pct as f32 / 100.0,
-                2.0 * s,
-                s,
-                AQUA,
-            );
-        }
-        c.caption(
-            &name,
-            x + 6.0 * s,
-            y + 66.0 * s,
-            bw - 12.0 * s,
-            36.0 * s,
-            15.0 * s,
-            400,
-            if selected || lit { WHITE } else { GREY },
-            Align::Center,
-        );
-        if selected {
-            c.rrect(
-                60.0 * s,
-                686.0 * s,
-                1320.0 * s,
-                60.0 * s,
-                5.0 * s,
-                INK.a(0.75),
-            );
-            c.rrect(60.0 * s, 692.0 * s, 2.0 * s, 48.0 * s, s, AQUA);
-            c.caption(
-                &name,
-                76.0 * s,
-                690.0 * s,
-                1060.0 * s,
-                23.0 * s,
-                17.0 * s,
-                600,
-                AQUA,
-                Align::Left,
-            );
-            c.caption(
-                &desc,
-                76.0 * s,
-                712.0 * s,
-                1060.0 * s,
-                31.0 * s,
-                16.0 * s,
-                400,
-                WHITE,
-                Align::Left,
-            );
+        } else if has_bar {
             c.text(
-                &skin::status(lang, p, id, secret),
-                1145.0 * s,
-                693.0 * s,
-                219.0 * s,
-                46.0 * s,
+                &progress_text(id, e.pct, lang),
+                rx,
+                ny,
+                right,
+                26.0 * s,
                 15.0 * s,
-                400,
+                700,
                 GREY,
                 Align::Right,
             );
+            let (bx, by, bwid) = (tx, y + ch - 12.0 * s, cw - (tx - x) - 16.0 * s);
+            c.rrect(bx, by, bwid, 4.0 * s, 2.0 * s, TRACK);
+            let fw = (bwid * e.pct as f32 / 100.0).max(4.0 * s);
+            c.rrect(bx, by, fw, 4.0 * s, 2.0 * s, gold(bx, by, bx + bwid, by));
         }
+    }
+
+    // footer: keys and page
+    let fy = y0 + bh - pad - 30.0 * s;
+    skin::footer(&mut c, &OWN, hx, fy + 3.0 * s, st, lang, s);
+    if !matches!(st.filter, Filter::Settings | Filter::Hundred) {
+        c.text(
+            &i18n::fill(w.page, page + 1, page_count),
+            x0 + bw - pad - 240.0 * s,
+            fy,
+            240.0 * s,
+            30.0 * s,
+            14.0 * s,
+            600,
+            GREY,
+            Align::Right,
+        );
     }
     c
 }
@@ -692,7 +871,7 @@ mod tests {
             (Filter::Hundred, Filter::All, Filter::Settings)
         );
         assert!(visible(&p, &pack(), Filter::Settings).is_empty());
-        assert_eq!((pages(0), pages(32), pages(33), pages(54)), (1, 1, 2, 2));
+        assert_eq!((pages(0), pages(16), pages(17), pages(54)), (1, 1, 2, 4));
     }
 
     #[test]
@@ -739,7 +918,11 @@ mod tests {
             let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &|_| None, st, 1.0);
             assert!(skin::list_animating(theme, &st));
             let frame = draw(&st);
-            assert_eq!((frame.w, frame.h), (1440, 810));
+            let size = match theme {
+                crate::config::Theme::Own => (1134, 934),
+                _ => (1440, 810),
+            };
+            assert_eq!((frame.w, frame.h), size);
             st.motion.clock = 2.0;
             assert!(skin::list_animating(theme, &st));
             draw(&st);
@@ -785,6 +968,6 @@ mod tests {
         let c = list(Lang::En, &Pack::default(), &p, &|_| None, &st, 0.6);
         assert!(c.w > 600 && c.h > 400);
         let t = toast(i18n::words(Lang::En), "Name", None, 0, 0, 1.0);
-        assert_eq!((t.w, t.h), (444, 88));
+        assert_eq!((t.w, t.h), (576, 132));
     }
 }

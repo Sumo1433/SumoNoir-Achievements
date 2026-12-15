@@ -1,5 +1,5 @@
 // SumoNoir Achievements. Copyright (c) 2026 SumoNoir (github.com/Sumo1433). MIT License, see LICENSE.
-//! Text as a coverage mask. On Windows, GDI draws it with the installed Arial font (font linking
+//! Text as a coverage mask. On Windows, GDI draws it with the theme’s font (font linking
 //! covers Chinese); elsewhere (tests and previews) fontdue does, with a font from the system.
 
 /// A line of text: `w` x `h` coverage values, 0 to 255.
@@ -29,11 +29,11 @@ mod imp {
         // The bitmap is always deselected before returning a mask.
         fn cached(px: f32, weight: u16) -> Rc<Self> {
             thread_local! {
-                static FONTS:RefCell<HashMap<(i32,u16),Rc<Dc>>>=RefCell::new(HashMap::new());
+                static FONTS:RefCell<HashMap<(i32,u16,bool),Rc<Dc>>>=RefCell::new(HashMap::new());
             }
             FONTS.with(|fonts| {
                 let mut fonts = fonts.borrow_mut();
-                let key = ((px * 2.0).round() as i32, weight);
+                let key = ((px * 2.0).round() as i32, weight, super::OWN_FONT.get());
                 if fonts.len() >= 48 && !fonts.contains_key(&key) {
                     fonts.clear();
                 }
@@ -47,7 +47,11 @@ mod imp {
         fn new(px: f32, weight: u16) -> Dc {
             unsafe {
                 let dc = CreateCompatibleDC(std::ptr::null_mut());
-                let face = wide("Arial");
+                let face = wide(if super::OWN_FONT.get() {
+                    "Segoe UI"
+                } else {
+                    "Arial"
+                });
                 // ANTIALIASED_QUALITY: grey coverage that keeps its shape on any background
                 let font = CreateFontW(
                     -((px * 2.0).round() as i32),
@@ -252,7 +256,25 @@ mod imp {
 
 use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
-type TextKey = (String, u32, u16);
+// All measurements and masks in a drawing pass use the same face, including
+// shared controls. Restore the previous face before drawing another theme.
+thread_local! {
+    static OWN_FONT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) struct FontGuard(bool);
+
+pub(crate) fn own_font() -> FontGuard {
+    FontGuard(OWN_FONT.replace(true))
+}
+
+impl Drop for FontGuard {
+    fn drop(&mut self) {
+        OWN_FONT.set(self.0);
+    }
+}
+
+type TextKey = (String, u32, u16, bool);
 // GDI masks are immutable. Keep a bounded, per-render-thread cache, including measurements:
 // animation must not create hundreds of DCs and bitmaps on every frame.
 thread_local! {
@@ -267,7 +289,7 @@ pub fn width(s: &str, px: f32, weight: u16) -> f32 {
     }
     WIDTHS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let key = (s.to_string(), px.to_bits(), weight);
+        let key = (s.to_string(), px.to_bits(), weight, OWN_FONT.get());
         if let Some(w) = cache.get(&key) {
             return *w;
         }
@@ -290,7 +312,7 @@ pub fn render(s: &str, px: f32, weight: u16) -> Arc<Mask> {
     }
     MASKS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let key = (s.to_string(), px.to_bits(), weight);
+        let key = (s.to_string(), px.to_bits(), weight, OWN_FONT.get());
         if let Some(mask) = cache.get(&key) {
             return Arc::clone(mask);
         }
