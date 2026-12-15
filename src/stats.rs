@@ -12,6 +12,23 @@ use std::collections::HashMap;
 
 /// joaat("totalprogressmade")
 pub const TOTAL_PROGRESS: u32 = 0xd352_6971;
+/// joaat("totalplayingtimems")
+pub const PLAYING_TIME: u32 = 0xfcf3_7417;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct PlayTime {
+    pub total: Option<u64>,
+    pub jason: Option<u64>,
+    pub lucia: Option<u64>,
+    pub together: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct Snapshot {
+    pub shares: HashMap<u32, f32>,
+    pub time: PlayTime,
+}
+
 /// Name tables are read no further than this many entries.
 const TABLE_MAX: usize = 8192;
 
@@ -50,32 +67,79 @@ fn entry(m: &[u8], b: &Block, i: usize) -> u32 {
     word(m, b.data + i * 4)
 }
 
+// Index columns have equal capacities. The allocator rounds the i64 buffer
+// separately, so it can have more than twice the space of one index column.
+fn groups(bs: &[Block], wide: bool) -> impl Iterator<Item = [&Block; 4]> {
+    bs.iter().enumerate().filter_map(move |(i, first)| {
+        let size = first.size?;
+        if first.n == 0 || (size - 8) % 4 != 0 { return None; }
+        let mut run = [first; 4];
+        let mut pos = 1;
+        for b in &bs[i + 1..] {
+            if b.off > run[pos - 1].data + size + 0x80 { break; }
+            if pos == 3 && wide {
+                // Only accept an adjacent value buffer, never a later heap region.
+                if b.off < run[2].data + first.n * 4 { continue; }
+                if b.size.is_none() || !(2 * first.n.max(2) - 2..=3 * first.n).contains(&b.n) { return None; }
+            } else if b.size != Some(size) { continue; }
+            run[pos] = b;
+            pos += 1;
+            if pos == 4 { return Some(run); }
+        }
+        None
+    })
+}
+
+fn playing_time(m: &[u8], bs: &[Block], quals: &Block, index: usize) -> PlayTime {
+    let mut best = PlayTime::default();
+    let mut score = 0;
+    for [name, qual, owner, value] in groups(bs, true) {
+        let mut times = PlayTime::default();
+        let mut count = 0;
+        // Each column can end in alignment padding (one fewer i64 in some heaps).
+        for r in 0..name.n.min(value.n / 2) {
+            if entry(m, name, r) as usize != index { continue; }
+            let q = entry(m, qual, r) as usize;
+            if q >= quals.n || entry(m, quals, q) != 0 { continue; }
+            let slot = match entry(m, owner, r) {
+                0 => &mut times.total,
+                2 => &mut times.jason,
+                1 => &mut times.lucia,
+                238 => &mut times.together,
+                _ => continue,
+            };
+            let pos = value.data + r * 8;
+            let ms = i64::from_le_bytes(m[pos..pos + 8].try_into().unwrap());
+            if ms >= 0 && slot.is_none() {
+                *slot = Some(ms as u64);
+                count += 1;
+            }
+        }
+        if count > score {
+            score = count;
+            best = times;
+        }
+    }
+    best
+}
+
 /// The checklist from a copy of the memory at `base`: each line's qualifier hash and its share
 /// done in percent (qualifier 0 is the whole 100%). `known` are qualifier hashes of the
 /// checklist, to tell the qualifier table from the others. `None` when the tables are not there.
 pub fn shares(m: &[u8], base: u64, known: &[u32]) -> Option<HashMap<u32, f32>> {
+    snapshot(m, base, known).map(|s| s.shares)
+}
+
+pub fn snapshot(m: &[u8], base: u64, known: &[u32]) -> Option<Snapshot> {
     let bs = blocks(m, base);
     let table = |b: &Block| 0..b.n.min(TABLE_MAX);
     let quals = bs.iter().max_by_key(|b| table(b).filter(|i| known.contains(&entry(m, b, *i))).count())?;
-    let mut best: Option<HashMap<u32, f32>> = None;
+    let mut best: Option<Snapshot> = None;
     for names in &bs {
         let Some(base_idx) = table(names).find(|i| entry(m, names, *i) == TOTAL_PROGRESS) else { continue };
-        // groups: four blocks in a row of one size
-        for (i, first) in bs.iter().enumerate() {
-            let Some(size) = first.size else { continue };
-            let mut run = vec![first];
-            for b in &bs[i + 1..] {
-                let last = run[run.len() - 1];
-                if b.off > last.data + size + 0x80 || run.len() == 4 {
-                    break;
-                }
-                if b.size == Some(size) {
-                    run.push(b);
-                }
-            }
-            let [name, qual, owner, value] = run[..] else { continue };
+        for [name, qual, owner, value] in groups(&bs, false) {
             let mut found = HashMap::new();
-            for r in 0..first.n {
+            for r in 0..name.n {
                 if entry(m, name, r) as usize == base_idx && entry(m, owner, r) == 0 {
                     let q = entry(m, qual, r) as usize;
                     let pct = f32::from_bits(entry(m, value, r));
@@ -84,8 +148,10 @@ pub fn shares(m: &[u8], base: u64, known: &[u32]) -> Option<HashMap<u32, f32>> {
                     }
                 }
             }
-            if found.keys().filter(|q| known.contains(q)).count() >= known.len() / 2 && best.as_ref().is_none_or(|b| found.len() > b.len()) {
-                best = Some(found);
+            if found.keys().filter(|q| known.contains(q)).count() >= known.len() / 2 && best.as_ref().is_none_or(|b| found.len() > b.shares.len()) {
+                let time = table(names).find(|i| entry(m, names, *i) == PLAYING_TIME)
+                    .map(|idx| playing_time(m, &bs, quals, idx)).unwrap_or_default();
+                best = Some(Snapshot { shares: found, time });
             }
         }
     }
@@ -102,7 +168,7 @@ pub mod live {
     static BUSY: AtomicBool = AtomicBool::new(false);
     /// Where the tables were last found, to look there first.
     static LAST: AtomicUsize = AtomicUsize::new(0);
-    static RESULT: Mutex<Option<HashMap<u32, f32>>> = Mutex::new(None);
+    static RESULT: Mutex<Option<Snapshot>> = Mutex::new(None);
 
     /// Private read-write regions of 1 to 128 MB: where the game keeps its heaps.
     fn regions() -> Vec<(usize, usize)> {
@@ -118,7 +184,7 @@ pub mod live {
         out
     }
 
-    fn find(known: &[u32]) -> Option<HashMap<u32, f32>> {
+    fn find(known: &[u32]) -> Option<Snapshot> {
         let last = LAST.load(Ordering::Relaxed);
         let mut all = regions();
         all.sort_by_key(|r| r.0 != last);
@@ -128,7 +194,7 @@ pub mod live {
             if !m.as_chunks::<4>().0.contains(&needle) {
                 continue;
             }
-            if let Some(s) = shares(&m, base as u64, known) {
+            if let Some(s) = snapshot(&m, base as u64, known) {
                 LAST.store(base, Ordering::Relaxed);
                 return Some(s);
             }
@@ -149,7 +215,7 @@ pub mod live {
     }
 
     /// The last reading, once, when a new one is ready (empty when the tables were not found).
-    pub fn take() -> Option<HashMap<u32, f32>> {
+    pub fn take() -> Option<Snapshot> {
         RESULT.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 }
@@ -169,6 +235,33 @@ mod tests {
         for (i, w) in words.iter().enumerate() {
             m[at + 16 + i * 4..at + 20 + i * 4].copy_from_slice(&w.to_le_bytes());
         }
+    }
+
+    #[test]
+    fn reads_time_and_checklist_from_one_heap() {
+        let base = 0x2_5500_0000;
+        let mut m = vec![];
+        let stunts = 0x0a1a_8fe7;
+        put(&mut m, base, 0x100, &[0, TOTAL_PROGRESS, PLAYING_TIME]);
+        put(&mut m, base, 0x200, &[0, stunts, 0x1c85_7fcb]);
+        put(&mut m, base, 0x300, &[1,1]);
+        put(&mut m, base, 0x320, &[0,1]);
+        put(&mut m, base, 0x340, &[0,0]);
+        put(&mut m, base, 0x360, &[100f32.to_bits(),2f32.to_bits()]);
+        // full-SARC0001, including a second owner 0 with a different qualifier.
+        put(&mut m, base, 0x500, &[2,2,2,2,2,2]);
+        put(&mut m, base, 0x530, &[0,0,0,0,2,0]);
+        put(&mut m, base, 0x560, &[2,0,25,1,0,238]);
+        put(&mut m, base, 0x590, &[202053835,0,310306611,0,1881382,0,108128804,0,1040240,0,71288236,0,0,0]);
+        let read = |m: &[u8]| snapshot(m,base,&[stunts]).unwrap();
+        let s = read(&m);
+        assert_eq!(s.shares[&0],100.0);
+        assert_eq!(s.time, PlayTime {total:Some(310306611),jason:Some(202053835),lucia:Some(108128804),together:Some(71288236)});
+        m[0x5ac] = 1;
+        m[0x5a7] = 0xff;
+        assert_eq!(read(&m).time.total, Some(310306611 + (1u64<<32)));
+        assert_eq!(read(&m).time.jason, None);
+        assert_eq!(read(&m[..0x5c0]).time, PlayTime::default());
     }
 
     #[test]

@@ -90,6 +90,51 @@ pub fn choose(mod_setting: Option<&str>, system: &[String]) -> Lang {
         .unwrap_or(Lang::En)
 }
 
+pub struct TimeWords {
+    pub header: &'static str,
+    pub labels: [&'static str; 4],
+    hour: &'static str,
+    minute: &'static str,
+}
+
+impl TimeWords {
+    pub fn duration(&self, ms: u64) -> String {
+        let minutes = ms / 60_000;
+        format!("{} {} {:02} {}", minutes / 60, self.hour, minutes % 60, self.minute)
+    }
+
+    pub fn summary(&self, ms: u64) -> String {
+        format!("{} {}", self.header, self.duration(ms))
+    }
+}
+
+pub fn time_words(lang: Lang) -> TimeWords {
+    use Lang::*;
+    let (header, total, jason, lucia, together, hour, minute) = match lang {
+        En => ("Time played:", "Total", "Jason", "Lucia", "Together", "h", "min"),
+        Ru => ("В игре:", "Всего", "За Джейсона", "За Люсию", "Вместе", "ч", "мин"),
+        Uk => ("У грі:", "Усього", "За Джейсона", "За Люсію", "Разом", "год", "хв"),
+        De => ("Spielzeit:", "Gesamt", "Als Jason", "Als Lucia", "Zusammen", "Std.", "Min."),
+        Fr => ("Temps de jeu :", "Total", "Avec Jason", "Avec Lucia", "Ensemble", "h", "min"),
+        Es => ("Tiempo de juego:", "Total", "Con Jason", "Con Lucia", "Juntos", "h", "min"),
+        It => ("Tempo di gioco:", "Totale", "Con Jason", "Con Lucia", "Insieme", "h", "min"),
+        Pl => ("Czas gry:", "Łącznie", "Jako Jason", "Jako Lucia", "Razem", "godz.", "min"),
+        PtBr => ("Tempo de jogo:", "Total", "Com Jason", "Com Lucia", "Juntos", "h", "min"),
+        Tr => ("Oyun süresi:", "Toplam", "Jason ile", "Lucia ile", "Birlikte", "sa", "dk"),
+        ZhCn => ("游戏时间：", "总计", "杰森", "露西娅", "共同游玩", "小时", "分钟"),
+        ZhTw => ("遊戲時間：", "總計", "傑森", "露西亞", "共同遊玩", "小時", "分鐘"),
+    };
+    TimeWords { header, labels: [total, jason, lucia, together], hour, minute }
+}
+
+#[test]
+fn time_in_game() {
+    assert_eq!(time_words(Lang::Ru).summary(310306611), "В игре: 86 ч 11 мин");
+    for lang in ALL {
+        assert!(time_words(lang).duration(3600000).contains("00"));
+    }
+}
+
 /// Every piece of text the mod shows.
 pub struct Words {
     pub title: &'static str,

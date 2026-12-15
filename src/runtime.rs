@@ -476,11 +476,12 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         }
 
         if let Some(s) = crate::stats::live::take() {
-            if !s.is_empty() || !live.is_empty() {
-                log(&format!("checklist from the game's stats: {} lines", s.len()));
+            if !s.shares.is_empty() || !live.is_empty() {
+                log(&format!("checklist from the game's stats: {} lines", s.shares.len()));
             }
-            live = s;
-            dirty = true;
+            dirty |= live != s.shares || st.hundred.time != s.time;
+            live = s.shares;
+            st.hundred.time = s.time;
         }
 
         let rect = client(game);
@@ -756,22 +757,22 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         // list
         match (list_open && focused, rect) {
             (true, Some(r)) if dirty || skin::list_animating(cfg.theme, &st) => {
+                if dirty && live_read.elapsed() >= Duration::from_secs(2) {
+                    crate::stats::live::request(&crate::saves::QUALIFIERS);
+                    live_read = Instant::now();
+                }
                 if dirty && st.filter == Filter::Hundred {
+                    let time = st.hundred.time;
                     st.hundred = match crate::saves::newest(&save_roots()) {
                         Some((p, title, t)) => ui::HundredView {
-                            percent: Some(p),
+                            time, percent: Some(p),
                             live: false,
                             save: title,
                             when: i18n::date(lang, t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())),
                             goals: vec![],
                         },
-                        None => Default::default(),
+                        None => ui::HundredView { time, ..Default::default() },
                     };
-                    // the game's own stats, read again at most every two seconds
-                    if live_read.elapsed() >= Duration::from_secs(2) {
-                        crate::stats::live::request(&crate::saves::QUALIFIERS);
-                        live_read = Instant::now();
-                    }
                     st.hundred.goals = crate::saves::checklist(&progress, lang, &live);
                     // the game's own total (qualifier 0) beats the newest save, which may not be the loaded one
                     if let Some(p) = live.get(&0) {

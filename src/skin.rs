@@ -1340,17 +1340,20 @@ pub fn hundred_body<'a>(
     } else {
         hw.no_save.to_string()
     };
-    c.text(
-        &sub,
-        x + w * 0.5,
-        y + 30.0 * s,
-        w * 0.5,
-        60.0 * s,
-        14.0 * s,
-        400,
-        pal.sub,
-        Align::Right,
-    );
+    let time = v.time;
+    let words = crate::i18n::time_words(lang);
+    let values = [time.total,time.jason,time.lucia,time.together];
+    let count = values.iter().flatten().count();
+    let width = w * 0.70 / count.max(1) as f32;
+    let mut left = x + w * 0.30;
+    for (label,ms) in words.labels.into_iter().zip(values) {
+        let Some(ms) = ms else {continue};
+        c.rrect(left,y + 29.0*s,s,50.0*s,0.0,pal.line);
+        c.text(label,left,y + 24.0*s,width,26.0*s,15.0*s,400,pal.sub,Align::Center);
+        c.text(&words.duration(ms),left,y + 48.0*s,width,36.0*s,21.0*s,700,pal.text,Align::Center);
+        left += width;
+    }
+    c.text(&sub,x+w*0.31,y,w*0.69,22.0*s,14.0*s,400,pal.sub,Align::Right);
     let by = y + 96.0 * s;
     c.rrect(x, by, w, 8.0 * s, 4.0 * s, pal.chip);
     if let Some(p) = v.percent {

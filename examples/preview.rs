@@ -118,6 +118,10 @@ fn main() {
         device,
         settings: achievements::settings::view(&Config::default(), lang, 2, "", false),
         hundred: ui::HundredView {
+            time: achievements::stats::PlayTime {
+                total: Some(310306611), jason: Some(202053835),
+                lucia: Some(108128804), together: Some(71288236),
+            },
             percent: Some(56.43),
             live: false,
             save: "Autosave".into(),
@@ -405,6 +409,7 @@ fn main() {
                 &format!("{t}-100-states.png"),
             );
             mixed.hundred.percent = None;
+            mixed.hundred.time = Default::default();
             mixed.hundred.save.clear();
             mixed.hundred.when.clear();
             save(

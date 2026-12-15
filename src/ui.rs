@@ -373,6 +373,7 @@ impl Motion {
 /// the achievements tell about each line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HundredView {
+    pub time: crate::stats::PlayTime,
     /// Completion in percent: the running game's own total (`live`), else the newest save's
     /// share as the game's save menu shows it.
     pub percent: Option<f32>,
