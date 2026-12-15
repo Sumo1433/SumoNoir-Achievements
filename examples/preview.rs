@@ -96,15 +96,6 @@ fn main() {
     let all = pack.all_ids(p.items.keys().copied());
     let got = p.unlocked_among(&all);
     let (name, _, _) = ui::label(w, &pack, &p, 20, true);
-    save(
-        &ui::toast(w, &name, icon(20), got, all.len(), 1.0),
-        "toast.png",
-    );
-    let (name, _, _) = ui::label(w, &pack, &p, 999, true);
-    save(
-        &ui::toast(w, &name, None, got, all.len(), 1.0),
-        "toast-no-icon.png",
-    );
     let state = |filter, page, device| ListState {
         filter,
         page,
@@ -125,6 +116,58 @@ fn main() {
             ..Default::default()
         },
     };
+    if args.iter().any(|a| a == "--bench") {
+        // Exclude disk I/O, PNG and the window upload. Include the first full surface
+        // separately, so cache hits don't hide what a new page costs.
+        for theme in Theme::ALL {
+            let mut st = state(Filter::All, 0, Device::Keys);
+            let draw = |st: &ListState| skin::list(theme, lang, &pack, &p, &icon, st, 1.0);
+            let start = std::time::Instant::now();
+            let first = draw(&st);
+            println!("{theme:?} {}x{} first {:.2} ms", first.w, first.h, start.elapsed().as_secs_f64()*1000.0);
+            drop(first);
+            let measure = |label: &str, run: &mut dyn FnMut(usize) -> Canvas| {
+                let mut times = Vec::new();
+                for frame in 0..120 {
+                    let start = std::time::Instant::now();
+                    let result = std::hint::black_box(run(frame));
+                    times.push(start.elapsed().as_secs_f64() * 1000.0);
+                    drop(result);
+                }
+                times.sort_by(f64::total_cmp);
+                println!("  {label}: mean {:.3} ms, p95 {:.3} ms", times.iter().sum::<f64>()/120.0, times[113]);
+            };
+            measure("opening", &mut |i| {
+                st.motion.clock = (i%30) as f32/60.0;
+                draw(&st)
+            });
+            measure("rest", &mut |i| {
+                st.motion.clock = 10.0 + i as f32/60.0;
+                draw(&st)
+            });
+            measure("toast", &mut |i| {
+                skin::toast(theme, lang, 20, &name, icon(20), got, all.len(), 1.0, (i%30) as f32/60.0/skin::toast_in(theme))
+            });
+            measure("tabs", &mut |i| {
+                st.filter = if i/30%2==0 {Filter::Unlocked} else {Filter::All};
+                st.motion.from_filter = Some(if st.filter == Filter::All {Filter::Unlocked} else {Filter::All});
+                st.motion.changed_at = 15.0 + (i/30) as f32*0.5;
+                st.motion.clock = 15.0 + i as f32/60.0;
+                draw(&st)
+            });
+        }
+        return;
+    }
+    save(
+        &ui::toast(w, &name, icon(20), got, all.len(), 1.0),
+        "toast.png",
+    );
+    let (name, _, _) = ui::label(w, &pack, &p, 999, true);
+    save(
+        &ui::toast(w, &name, None, got, all.len(), 1.0),
+        "toast-no-icon.png",
+    );
+
     for (file, filter, page) in [
         ("list.png", Filter::All, 0),
         ("list-page3.png", Filter::All, 2),
@@ -259,34 +302,6 @@ fn main() {
             &skin::list(theme, lang, &pack, &p, &icon, &st, 1.0),
             &format!("{t}-key-recording.png"),
         );
-
-        // Time only skin::list, excluding PNG encoding. Warm the GDI mask cache first.
-        for filter in [Filter::All, Filter::Hundred, Filter::Settings] {
-            let mut st = state(filter, 0, device);
-            let _ = skin::list(theme, lang, &pack, &p, &icon, &st, 1.0);
-            let mut times = Vec::new();
-            for frame in 0..20 {
-                st.motion.clock = 10.0 + frame as f32 / 60.0;
-                let start = std::time::Instant::now();
-                std::hint::black_box(skin::list(theme, lang, &pack, &p, &icon, &st, 1.0));
-                times.push(start.elapsed().as_secs_f64() * 1000.0);
-            }
-            times.sort_by(f64::total_cmp);
-            println!(
-                "BENCH {t} {filter:?}: mean {:.2} ms, p95 {:.2} ms",
-                times.iter().sum::<f64>() / times.len() as f64,
-                times[18]
-            );
-            let start = std::time::Instant::now();
-            for frame in 0..20 {
-                st.motion.clock = 0.04 + frame as f32 / 60.0;
-                std::hint::black_box(skin::list(theme, lang, &pack, &p, &icon, &st, 1.0));
-            }
-            println!(
-                "BENCH {t} {filter:?} opening: mean {:.2} ms",
-                start.elapsed().as_secs_f64() * 50.0
-            );
-        }
 
         // A six-second APNG storyboard, sampled at 20 fps. Uses exactly the runtime renderer.
         if args.iter().any(|a| a == "--animate") {
