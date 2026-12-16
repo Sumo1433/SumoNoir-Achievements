@@ -8,6 +8,17 @@
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
   <p><a href="README.ru.md">Русский</a> · <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases">Download</a> · <a href="CHANGELOG.md">Changelog</a></p>
+  <br>
+  <table>
+    <tr>
+      <td align="center">
+        <b>☕ Support the project</b><br>
+        <sub>The mod is free and made in my spare time. Your support can significantly speed up development.</sub><br><br>
+        <a href="https://ko-fi.com/sumonoir"><img src="https://img.shields.io/badge/Ko--fi-Support%20SumoNoir-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support SumoNoir on Ko-fi"></a>
+        <a href="https://fluxer.gg/DeSYaLzc"><img src="https://img.shields.io/badge/Fluxer-Join%20the%20server-b88cf0?style=for-the-badge" alt="Join the SumoNoir Fluxer server"></a>
+      </td>
+    </tr>
+  </table>
 </div>
 
 A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `mods` folder. When you earn an achievement, a notification pops up with a sound. Press **F11** to see what you have, when you got it and how far along the rest are.

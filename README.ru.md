@@ -8,6 +8,17 @@
     <img src="https://img.shields.io/badge/%D0%BF%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows-648ed6" alt="Платформа: Windows">
   </p>
   <p><a href="README.md">English</a> · <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases">Скачать</a> · <a href="CHANGELOG.md">Список изменений</a></p>
+  <br>
+  <table>
+    <tr>
+      <td align="center">
+        <b>☕ Поддержать проект</b><br>
+        <sub>Мод бесплатный, я делаю его в свободное время. Ваша помощь может существенно ускорить разработку.</sub><br><br>
+        <a href="https://ko-fi.com/sumonoir"><img src="https://img.shields.io/badge/Ko--fi-%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Поддержать SumoNoir на Ko-fi"></a>
+        <a href="https://fluxer.gg/DeSYaLzc"><img src="https://img.shields.io/badge/Fluxer-%D0%9D%D0%B0%D1%88%20%D1%81%D0%B5%D1%80%D0%B2%D0%B5%D1%80-b88cf0?style=for-the-badge" alt="Сервер SumoNoir на Fluxer"></a>
+      </td>
+    </tr>
+  </table>
 </div>
 
 Мод для Windows от **SumoNoir** для ПК-портов GTA VI, которые загружают моды из папки `mods`. Когда вы получаете достижение, появляется плашка со звуком. По **F11** открывается список: что получено, когда, и сколько осталось до остальных.
