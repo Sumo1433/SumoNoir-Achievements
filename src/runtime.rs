@@ -107,7 +107,15 @@ fn language(cfg: &Config) -> Lang {
 
 static mut OURS: [usize; 2] = [0; 2];
 
+/// Set only while the mod itself places its windows.
+static MOVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 unsafe extern "system" fn wndproc(h: HANDLE, m: u32, w: usize, l: isize) -> isize {
+    // WM_WINDOWPOSCHANGING: some ports (bogdy with stretch) move every window of the game to the corner;
+    // ours refuse any move but their own (SWP_NOMOVE in WINDOWPOS.flags, at +32 on x64)
+    if m == 0x46 && l != 0 && !MOVING.load(std::sync::atomic::Ordering::Relaxed) {
+        *((l as *mut u8).add(32) as *mut u32) |= 0x2;
+    }
     DefWindowProcW(h, m, w, l)
 }
 
@@ -206,6 +214,7 @@ const TOPMOST: HANDLE = -1isize as HANDLE;
 /// Shows `c` in the layered window `win` at (x, y) with opacity `alpha`.
 fn present(win: HANDLE, after: HANDLE, c: &[u32], cw: usize, ch: usize, (x, y): (i32, i32), alpha: u8) {
     unsafe {
+        MOVING.store(true, std::sync::atomic::Ordering::Relaxed);
         let bi = BITMAPINFOHEADER { size: 40, width: cw as i32, height: -(ch as i32), planes: 1, bit_count: 32, compression: 0,
             size_image: 0, xppm: 0, yppm: 0, clr_used: 0, clr_important: 0 };
         let dc = CreateCompatibleDC(std::ptr::null_mut());
@@ -225,6 +234,7 @@ fn present(win: HANDLE, after: HANDLE, c: &[u32], cw: usize, ch: usize, (x, y): 
             DeleteObject(bmp);
         }
         DeleteDC(dc);
+        MOVING.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -822,7 +832,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 // some ports (bogdy with stretch) move every window of the game to the corner: put the list back
                 let mut w = RECT::default();
                 if unsafe { GetWindowRect(list_win, &mut w) } != 0 && (w.left, w.top) != list_at {
+                    MOVING.store(true, std::sync::atomic::Ordering::Relaxed);
                     unsafe { SetWindowPos(list_win, std::ptr::null_mut(), list_at.0, list_at.1, 0, 0, 0x1 | 0x4 | 0x10) };
+                    MOVING.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
             }
             _ => {
