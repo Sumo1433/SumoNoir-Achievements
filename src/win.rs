@@ -167,6 +167,7 @@ extern "system" {
     pub fn IsIconic(h: HANDLE) -> i32;
     pub fn GetClientRect(h: HANDLE, r: *mut RECT) -> i32;
     pub fn ClientToScreen(h: HANDLE, p: *mut POINT) -> i32;
+    pub fn GetWindowRect(h: HANDLE, r: *mut RECT) -> i32;
     pub fn GetForegroundWindow() -> HANDLE;
     pub fn DrawTextW(dc: HANDLE, s: *const u16, n: i32, r: *mut RECT, fmt: u32) -> i32;
 }

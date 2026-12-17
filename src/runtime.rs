@@ -422,6 +422,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     // the list is up, and the other mods' overlays put away meanwhile
     let mut list_shown = false;
     let mut last_rect = None;
+    let mut list_at = (0, 0);
     let mut hidden: Vec<HANDLE> = Vec::new();
     // after closing, the game keeps seeing nothing until the closing press is let go
     let mut release_guard = false;
@@ -807,6 +808,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 let y = r.top + (r.bottom - r.top - c.h as i32) / 2;
                 // right under a toast on screen, so the list never covers it for a frame (it blinked)
                 present(list_win, if toast.is_some() { toast_win } else { TOPMOST }, &c.bgra(), c.w, c.h, (x, y), 255);
+                list_at = (x, y);
                 if let Some(tt) = &mut toast { tt.last_present = None; }
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
                 if toggled {
@@ -816,7 +818,13 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 }
                 dirty = false;
             }
-            (true, Some(_)) => {}
+            (true, Some(_)) => {
+                // some ports (bogdy with stretch) move every window of the game to the corner: put the list back
+                let mut w = RECT::default();
+                if unsafe { GetWindowRect(list_win, &mut w) } != 0 && (w.left, w.top) != list_at {
+                    unsafe { SetWindowPos(list_win, std::ptr::null_mut(), list_at.0, list_at.1, 0, 0, 0x1 | 0x4 | 0x10) };
+                }
+            }
             _ => {
                 if list_open && !focused {
                     list_open = false;
