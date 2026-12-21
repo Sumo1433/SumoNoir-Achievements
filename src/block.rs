@@ -137,15 +137,31 @@ unsafe extern "system" fn get_async_key_state(vk: i32) -> i16 {
 static SDL_BUTTON: AtomicUsize = AtomicUsize::new(0);
 static SDL_AXIS: AtomicUsize = AtomicUsize::new(0);
 
+// An SDL dispatch stub can jump back through its own slot. Never recurse through
+// it, even when a port rebuilds the dispatch table while we are reading it.
+fn sdl_read<T: Default>(call: impl FnOnce() -> T) -> T {
+    thread_local! {
+        static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    READING.with(|reading| {
+        if reading.replace(true) {
+            return T::default();
+        }
+        let result = call();
+        reading.set(false);
+        result
+    })
+}
+
 unsafe extern "C" fn sdl_button(pad: *mut c_void, button: i32) -> bool {
     let real: unsafe extern "C" fn(*mut c_void, i32) -> bool = std::mem::transmute(SDL_BUTTON.load(Ordering::Acquire));
-    let r = real(pad, button);
+    let r = sdl_read(|| real(pad, button));
     r && !held()
 }
 
 unsafe extern "C" fn sdl_axis(pad: *mut c_void, axis: i32) -> i16 {
     let real: unsafe extern "C" fn(*mut c_void, i32) -> i16 = std::mem::transmute(SDL_AXIS.load(Ordering::Acquire));
-    let r = real(pad, axis);
+    let r = sdl_read(|| real(pad, axis));
     if held() { 0 } else { r }
 }
 
@@ -164,13 +180,23 @@ fn sdl_slot(f: usize) -> Option<usize> {
     })
 }
 
-/// Puts the SDL3 pad reads behind the block, once SDL3 is loaded; called again every few
+/// Puts the SDL3 pad reads behind the block, once SDL gamepads are ready; called again every few
 /// seconds. A slot that points into SDL3 itself is taken (again, should SDL fill its table anew);
 /// one pointing elsewhere is ours or another mod's and is left alone.
 pub fn sdl(log: &dyn Fn(&str)) {
     unsafe {
         let m = GetModuleHandleW(wide("SDL3.dll").as_ptr());
         if m.is_null() {
+            return;
+        }
+        // Before SDL_Init the slots can still contain lazy dispatch stubs.
+        let proc = GetProcAddress(m, c"SDL_WasInit".as_ptr().cast());
+        if proc.is_null() {
+            return;
+        }
+        let was_init: unsafe extern "C" fn(u32) -> u32 = std::mem::transmute(proc);
+        const SDL_INIT_GAMEPAD: u32 = 0x2000;
+        if was_init(SDL_INIT_GAMEPAD) & SDL_INIT_GAMEPAD == 0 {
             return;
         }
         let mut took = Vec::new();
@@ -246,6 +272,14 @@ fn own_base() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdl_reentry_returns_neutral_and_allows_the_next_read() {
+        assert!(!sdl_read(|| sdl_read(|| true)));
+        assert_eq!(sdl_read(|| sdl_read(|| 42i16)), 0);
+        assert_eq!(sdl_read(|| -123i16), -123);
+        assert!(sdl_read(|| true));
+    }
 
     #[test]
     fn finds_an_sdl_slot_also_behind_a_hook() {

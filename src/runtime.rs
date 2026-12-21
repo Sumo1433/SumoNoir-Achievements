@@ -396,6 +396,17 @@ fn import_lmb(progress: &mut Progress, text: &str) -> usize {
     count
 }
 
+// The idle loop polls every 40 ms. The low bit can catch a shorter tap if another
+// reader has not consumed it. Ignore stale taps on focus changes and never build
+// a chord out of keys that were pressed at different times.
+fn toggle_key(keys: config::Keys, same_focus: bool, read: impl Fn(u8) -> u16) -> bool {
+    match keys {
+        [vk, 0, 0] if vk != 0 => read(vk) & (if same_focus { 0x8001 } else { 0x8000 }) != 0,
+        [0, 0, 0] => false,
+        _ => keys.into_iter().filter(|k| *k != 0).all(|k| read(k) & 0x8000 != 0),
+    }
+}
+
 fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
     crate::block::own_thread();
     let class = wide("LarpAchievements");
@@ -503,6 +514,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
     // toggle, close, PgUp, PgDn, Tab, left, up, right, down, Enter, Shift
     const VKS: [i32; 11] = [0, 0x1B, 0x21, 0x22, 0x09, 0x25, 0x26, 0x27, 0x28, 0x0D, 0x10];
     let mut prev_keys = [false; 11];
+    let mut was_focused = false;
     let (mut prev_xbox, mut prev_ps) = (0u16, 0u16);
     // the checklist from the game's stats (`stats::live`) and when it was last asked for
     let mut live: HashMap<u32, f32> = HashMap::new();
@@ -520,7 +532,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
         if game.is_null() || last_find.elapsed() > Duration::from_secs(3) {
             game = game_window();
             last_find = Instant::now();
-            if hold {
+            if hold && !game.is_null() {
                 crate::block::sdl(&log);
             }
             // one shown since (ViceHook's, when a plugin starts drawing) is put away too
@@ -576,8 +588,11 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
         let key = |vk: i32| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0;
         let mut keys = [false; 11];
         for (i, vk) in VKS.iter().enumerate() {
-            keys[i] = focused && if i == 0 { cfg.key.iter().filter(|k| **k != 0).all(|k| key(*k as i32)) } else { key(*vk) };
+            keys[i] = focused && if i == 0 {
+                toggle_key(cfg.key, was_focused, |k| unsafe { GetAsyncKeyState(k as i32) } as u16)
+            } else { key(*vk) };
         }
+        was_focused = focused;
         let pressed = |i: usize| keys[i] && !prev_keys[i];
         let (xbox, ps) = if focused { pads.buttons() } else { (0, 0) };
         let b = xbox | ps;
@@ -1053,6 +1068,17 @@ extern "system" fn DllMain(_h: *mut c_void, reason: u32, _r: *mut c_void) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_taps_only_toggle_single_keys_while_focused() {
+        let f11 = [0x7A, 0, 0];
+        assert!(toggle_key(f11, true, |_| 1));
+        assert!(!toggle_key(f11, false, |_| 1));
+        assert!(toggle_key(f11, false, |_| 0x8000));
+        let chord = [0x11, 0x7A, 0];
+        assert!(!toggle_key(chord, true, |k| if k == 0x11 { 0x8000 } else { 1 }));
+        assert!(toggle_key(chord, true, |_| 0x8000));
+    }
 
     #[test]
     fn imports_only_valid_lmb_rows_and_keeps_existing_progress() {

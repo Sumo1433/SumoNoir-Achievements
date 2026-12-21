@@ -5,6 +5,7 @@
 - LarpMoreBetter 0.8.0 (#5). New configurations use F3 so F11 stays available for screenshots. On first use, the mod imports existing progress from LMB's `achievements.txt` without showing unlock notifications.
 - WorldSmith (#6). With both mods in the same folder, Achievements leaves keyboard and controller input to the trainer. For other setups, set `input_hold = off` in `config.ini` and restart the game.
 - Bogdy. The list stays centered when the port stretches the game window.
+- Wait for SDL3 gamepad initialization to prevent a startup crash. Short taps on a single list key are less likely to be missed.
 - Imported achievements without a date no longer show January 1970.
 
 ## 3.2.0 (December 2026)
