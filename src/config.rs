@@ -9,6 +9,8 @@ pub struct Config {
     /// Show names of hidden achievements before they are unlocked.
     pub reveal_hidden: bool,
     pub sound: bool,
+    /// None follows trainer detection. Changes take effect at the next game launch.
+    pub input_hold: Option<bool>,
     /// Size of the toast and the list, 0.6 to 2.0 times the default.
     pub scale: f32,
     /// Seconds the toast stays on screen.
@@ -30,6 +32,7 @@ impl Default for Config {
             language: "auto".into(),
             reveal_hidden: false,
             sound: true,
+            input_hold: None,
             scale: 1.0,
             toast_seconds: 5.5,
             key: [0x7A, 0, 0],
@@ -140,7 +143,9 @@ pub fn to_text(c: &Config) -> String {
          key = {}\n\
          ; pad: opens and closes the list from the pad: 2 or 3 buttons held together, like LB+RB+Down\n\
          ;      (A B X Y LB RB L3 R3 View Menu Up Down Left Right Guide Touchpad; PlayStation names work too)\n\
-         pad = {}\n",
+         pad = {}\n\
+         ; input_hold: auto (off with WorldSmith), on or off. Restart the game after changing this.\n\
+         input_hold = {}\n",
         c.language,
         c.theme.tag(),
         c.place.tag(),
@@ -151,6 +156,7 @@ pub fn to_text(c: &Config) -> String {
         c.toast_seconds,
         key_name(c.key),
         pad_name(c.pad, false),
+        match c.input_hold { None => "auto", Some(true) => "on", Some(false) => "off" },
         langs = langs.join(", "),
         places = places.join(", "),
     )
@@ -174,6 +180,8 @@ pub fn parse(text: &str) -> Config {
             "language" if !v.is_empty() => c.language = v.to_string(),
             "hidden" => c.reveal_hidden = on(v).unwrap_or(c.reveal_hidden),
             "sound" => c.sound = on(v).unwrap_or(c.sound),
+            "input_hold" if v.eq_ignore_ascii_case("auto") => c.input_hold = None,
+            "input_hold" => c.input_hold = on(v).or(c.input_hold),
             "scale" => c.scale = v.parse::<f32>().ok().filter(|x| x.is_finite()).map_or(c.scale, |x| x.clamp(0.6, 2.0)),
             "toast_seconds" => {
                 c.toast_seconds = v.parse::<f32>().ok().filter(|x| x.is_finite()).map_or(c.toast_seconds, |x| x.clamp(2.0, 15.0))
@@ -337,6 +345,7 @@ mod tests {
             language: "uk".into(),
             reveal_hidden: true,
             sound: false,
+            input_hold: Some(false),
             scale: 1.4,
             toast_seconds: 8.0,
             key: [0x11, 0x10, b'A'],
@@ -346,6 +355,8 @@ mod tests {
             volume: 35,
         };
         assert_eq!(parse(&to_text(&c)), c);
+        assert_eq!(parse("input_hold = ON").input_hold, Some(true));
+        assert_eq!(parse("input_hold = off\ninput_hold = auto").input_hold, None);
     }
 
     #[test]

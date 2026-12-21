@@ -365,7 +365,38 @@ fn last_backup(dir: &Path) -> Option<PathBuf> {
     b.pop()
 }
 
-fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
+// Check the folder as well as loaded modules. A port can load Achievements first.
+fn worldsmith_present() -> bool {
+    let dir = own_dir();
+    let bin = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
+    ["worldsmith.dll", "worldsmith.asi", "worldsmith_core.dll"].iter().any(|name| {
+        dir.as_ref().is_some_and(|d| d.join(name).is_file())
+            || bin.as_ref().is_some_and(|d| d.join("mods").join(name).is_file() || d.join("plugins").join(name).is_file())
+            || !unsafe { GetModuleHandleW(wide(name).as_ptr()) }.is_null()
+    })
+}
+
+fn lmb_build(bin: &Path) -> bool {
+    bin.parent().is_some_and(|root| root.join("lmb.toml").is_file())
+        || read_text(&bin.join("BUILD.txt")).is_some_and(|s| s.starts_with("LarpMoreBetter "))
+}
+
+/// LMB mirrors its 54 base achievements as tab-separated id and percent.
+/// Merge once, before live reports, without inventing unlock dates or touching the port's files.
+fn import_lmb(progress: &mut Progress, text: &str) -> usize {
+    let mut count = 0;
+    for line in text.lines() {
+        let Some((id, pct)) = line.split_once('\t') else { continue };
+        let (Ok(id @ 1..=54), Ok(pct @ 1..=100)) = (id.parse::<u32>(), pct.parse::<u32>()) else { continue };
+        if pct > progress.get(id).pct as u32 {
+            progress.apply(id, pct, 1);
+            count += 1;
+        }
+    }
+    count
+}
+
+fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
     crate::block::own_thread();
     let class = wide("LarpAchievements");
     let wc = WNDCLASSW { style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance: unsafe { GetModuleHandleW(std::ptr::null()) },
@@ -379,6 +410,24 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     // settings
     let cfg_path = dir.join("config.ini");
     let mut cfg = read_text(&cfg_path).map(|t| config::parse(&t)).unwrap_or_default();
+    let lmb = hook && std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(lmb_build));
+    if lmb {
+        // LMB uses F11 for screenshots. Keep existing bindings on updates.
+        if !cfg_path.exists() {
+            cfg.key = [0x72, 0, 0]; // F3
+        }
+        log(&format!("LarpMoreBetter detected, list key: {}", config::key_name(cfg.key)));
+    }
+    let hold = hook && cfg.input_hold.unwrap_or_else(|| !worldsmith_present());
+    if hold {
+        std::thread::spawn(|| crate::block::install(&log));
+    } else if hook {
+        log(if cfg.input_hold.is_none() {
+            "WorldSmith detected: input hold off (auto), no input hooks installed"
+        } else {
+            "input_hold = off: no input hooks installed"
+        });
+    }
     // written back so a file from an older version shows the new settings too
     let _ = std::fs::write(&cfg_path, config::to_text(&cfg));
     let mut lang = language(&cfg);
@@ -398,6 +447,19 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let path = dir.join("progress.txt");
     let mut first_run = !path.exists();
     let mut progress = read_text(&path).map(|t| Progress::from_text(&t)).unwrap_or_default();
+    if lmb && new_profile {
+        let root = env_path(std::env::var("LARP_DATA_DIR").ok().as_deref())
+            .unwrap_or_else(|| local().join("larp").join("data"));
+        if let Some(text) = read_text(&root.join("7952987A").join("achievements.txt")) {
+            let count = import_lmb(&mut progress, &text);
+            if count > 0 {
+                log(&format!("imported {count} entries from LarpMoreBetter"));
+                if let Err(e) = progress::save(&path, &progress) {
+                    log(&format!("could not save progress: {e}"));
+                }
+            }
+        }
+    }
     log(&format!("{} unlocked so far{}", progress.unlocked_among(&[]), if first_run { " (first run: importing quietly)" } else { "" }));
     let mut quiet_until: Option<Instant> = None;
     let mut sound = chime(cfg.theme, cfg.volume);
@@ -431,6 +493,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
     let mut list_open = false;
     // the list is up, and the other mods' overlays put away meanwhile
     let mut list_shown = false;
+    let trace_ui = std::env::var("ACH_TRACE_UI").as_deref() == Ok("1");
     let mut last_rect = None;
     let mut list_at = (0, 0);
     let mut hidden: Vec<HANDLE> = Vec::new();
@@ -457,9 +520,11 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         if game.is_null() || last_find.elapsed() > Duration::from_secs(3) {
             game = game_window();
             last_find = Instant::now();
-            crate::block::sdl(&log);
+            if hold {
+                crate::block::sdl(&log);
+            }
             // one shown since (ViceHook's, when a plugin starts drawing) is put away too
-            if list_shown {
+            if hold && list_shown {
                 let more: Vec<HANDLE> = overlays();
                 hide(&more);
                 hidden.extend(more);
@@ -770,8 +835,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
         st.motion.clock = now;
 
         release_guard &= b != 0 || keys.iter().any(|k| *k);
-        crate::block::set((list_open || release_guard) && focused);
-        if list_open && focused && !list_shown {
+        crate::block::set(hold && (list_open || release_guard) && focused);
+        if hold && list_open && focused && !list_shown {
             hidden = overlays();
             hide(&hidden);
         } else if !(list_open && focused) && list_shown {
@@ -819,6 +884,13 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                 // right under a toast on screen, so the list never covers it for a frame (it blinked)
                 present(list_win, if toast.is_some() { toast_win } else { TOPMOST }, &c.bgra(), c.w, c.h, (x, y), 255);
                 list_at = (x, y);
+                if trace_ui && dirty {
+                    let mut actual = RECT::default();
+                    if unsafe { IsWindowVisible(list_win) != 0 && GetWindowRect(list_win, &mut actual) != 0 } {
+                        log(&format!("list {:?} {}x{} at {},{} (target {x},{y})", st.filter,
+                            actual.right - actual.left, actual.bottom - actual.top, actual.left, actual.top));
+                    }
+                }
                 if let Some(tt) = &mut toast { tt.last_present = None; }
                 // a new tab or page is drawn whole first (up to 0.2 s): its move starts once it shows
                 if toggled {
@@ -921,6 +993,9 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf) {
                     };
                     if !tt.sounded && t >= cue {
                         tt.sounded = true;
+                        if trace_ui && unsafe { IsWindowVisible(toast_win) } != 0 {
+                            log(if tt.sample { "test notification visible" } else { "unlock notification visible" });
+                        }
                         if cfg.sound && cfg.volume > 0 {
                             unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), 0x4 | 0x1 | 0x2) };
                         }
@@ -955,6 +1030,7 @@ pub fn start(hook: bool) {
     *LOG.lock().unwrap() = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("achievements.log")).ok();
     log(&format!("Achievements {} by SumoNoir", env!("CARGO_PKG_VERSION")));
     log(&format!("data folder: {} ({why})", dir.display()));
+    let new_profile = !dir.join("progress.txt").exists();
     if let Some(old) = migrate(&dir, &local()) {
         log(&format!("moved progress, settings and own icons over from {}", old.display()));
     }
@@ -962,9 +1038,8 @@ pub fn start(hook: bool) {
     let _ = TX.set(Mutex::new(tx.clone()));
     if hook {
         std::thread::spawn(move || crate::hook::install(tx, &log));
-        std::thread::spawn(|| crate::block::install(&log));
     }
-    std::thread::spawn(move || ui(rx, dir));
+    std::thread::spawn(move || ui(rx, dir, hook, new_profile));
 }
 
 #[no_mangle]
@@ -978,6 +1053,16 @@ extern "system" fn DllMain(_h: *mut c_void, reason: u32, _r: *mut c_void) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_only_valid_lmb_rows_and_keeps_existing_progress() {
+        let mut p = Progress::from_text("2 100 1234\n3 65 0\n");
+        let rows = "1\t100\r\n2\t100\n3\t20\n54\t42\n0\t1\n55\t100\n4\t101\n5\t0\n6\t1\t2\nbad";
+        assert_eq!(import_lmb(&mut p, rows), 2);
+        assert_eq!(import_lmb(&mut p, rows), 0);
+        assert_eq!(p.to_text(), "# id percent unlocked_unix\n1 100 1\n2 100 1234\n3 65 0\n54 42 0\n");
+        assert!(skin::status(Lang::En, &p, 1, false).is_empty());
+    }
 
     #[test]
     fn reads_larp_data_dir_like_larp() {

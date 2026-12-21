@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.2.0-b88cf0" alt="Version 3.2.0"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.2.1-b88cf0" alt="Version 3.2.1"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
@@ -21,7 +21,7 @@
   </table>
 </div>
 
-A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `mods` folder. When you earn an achievement, a notification pops up with a sound. Press **F11** to see what you have, when you got it and how far along the rest are.
+A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `mods` folder. When you earn an achievement, a notification pops up with a sound. Press **F11** (**F3** on a fresh LMB setup) to see what you have, when you got it and how far along the rest are.
 
 ## How it grew
 
@@ -157,7 +157,8 @@ The mod needs a port that loads DLLs from a `mods` folder and runs the game's ow
 | Port | Version checked | Mods folder |
 |---|---|---|
 | larp | 1.3.0, 1.3.1 | `Larp\mods`, or `mods` beside `larp.exe` |
-| Vodka | 0.5.5, 0.6.3 | `mods` beside `vodka.exe` |
+| Vodka | 0.5.5, 0.6.3, 0.8.1 | `mods` beside `vodka.exe` |
+| LarpMoreBetter (LMB) | 0.8.0 | `mods` beside `larp-launcher.exe` |
 | MiniXS | 2.1.2 | `mods` beside `MiniXS.exe` |
 | larp-amd | 4.6.1 | `bin\mods`, beside `larp.exe` |
 | victory-bogdy | 2.0.0 | `mods` beside `victory-amd.exe` |
@@ -187,15 +188,19 @@ To remove the mod, delete `Achievements.dll` from `mods`. Your progress and sett
 
 </details>
 
+**LarpMoreBetter.** Keep the name `Achievements.dll` so LMB recognizes the mod. Leave LMB's `toasts = auto` to avoid duplicate notifications. New configurations use **F3** because LMB takes screenshots with **F11**. Existing bindings stay unchanged. On first launch without its own `progress.txt`, the mod imports progress from `7952987A/achievements.txt` in LMB's data folder. This file has no unlock dates.
+
+**WorldSmith.** Put both mods in the same folder. With `input_hold = auto`, Achievements detects WorldSmith and leaves input handling to the trainer. If you renamed the trainer or load it separately, set `input_hold = off` in `config.ini` and restart the game. With input hold off, the game can respond to keys used in the achievement list. Set it to `on` to force input hold.
+
 ## Controls
 
-While the list is open, the game gets no presses. The hints at the bottom follow what you used last: keyboard, Xbox or PlayStation controller.
+With input hold enabled, the game gets no presses while the list is open. The hints at the bottom follow what you used last: keyboard, Xbox or PlayStation controller.
 
 ### Keyboard
 
 | Action | Keyboard |
 | --- | --- |
-| Open or close the list | <kbd>F11</kbd>, or your keys |
+| Open or close the list | <kbd>F11</kbd> (<kbd>F3</kbd> on LMB), or your keys |
 | Next / previous tab | <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> |
 | Turn the page | <kbd>PgUp</kbd> / <kbd>PgDn</kbd> |
 | Pick a setting | ↑ / ↓ |
@@ -255,7 +260,8 @@ Everything here also lives in `config.ini` in the data folder. A change in the g
 | `sound` | `on`, `off` | `on` |
 | `volume` | 0 to 100 | `80` |
 | `hidden` | `hide`, `show` | `hide` |
-| `key` | One key or up to three joined with `+`, like `Ctrl+Shift+A` | `F11` |
+| `input_hold` | `auto`, `on`, `off` | `auto` |
+| `key` | One key or up to three joined with `+`, like `Ctrl+Shift+A` | `F11` / LMB `F3` |
 | `pad` | 2 or 3 buttons joined with `+`, like `LB+RB+Down`; PlayStation names work too | `LB+RB+Down` |
 
 `language = auto` follows Windows and falls back to English. `place = auto` puts the notification where the theme wants it. `hidden = show` shows the names of hidden achievements before you unlock them.

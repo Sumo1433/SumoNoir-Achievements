@@ -1847,7 +1847,10 @@ pub fn body<'a>(
 
 pub fn status(lang: Lang, p: &Progress, id: u32, secret: bool) -> String {
     let e = p.get(id);
-    if e.unlocked() {
+    if e.unlocked_at == 1 {
+        // A legacy or imported unlock has no known date.
+        String::new()
+    } else if e.unlocked() {
         crate::i18n::date(lang, e.unlocked_at)
     } else if !secret && e.pct > 0 {
         crate::ui::progress_text(id, e.pct, lang)
