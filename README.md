@@ -23,6 +23,8 @@
 
 A Windows mod by **SumoNoir** for the PC ports of GTA VI that load mods from a `mods` folder. When you earn an achievement, a notification pops up with a sound. Press **F11** (**F3** on a fresh LMB setup) to see what you have, when you got it and how far along the rest are.
 
+**My other mod:** [Vice Harbor Butcher](https://github.com/Sumo1433/vice-harbor-butcher), a Dexter mod for GTA 6.
+
 ## How it grew
 
 | Version | What it was about |
