@@ -2,7 +2,8 @@
 
 ## 3.2.2 (December 2026)
 
-- Native ports (#9, #10): Suspect Native, victory-bogdy 3.3 and newer, and Darner Native. These run the game as a PC program and keep its achievements themselves, so the mod now reads them from the port's `progress.txt` and installs no hooks there. What you already have is taken over with its dates.
+- Native ports (#9, #10): Suspect Native, victory-bogdy 3.3 and newer, Darner Native and Clancy Native. These run the game as a PC program and keep its achievements themselves, so the mod now reads them from the port's `progress.txt` and installs no hooks there. What you already have is taken over with its dates.
+- Tequila Native, CoinTosser and LarpSandwich Native: no achievements to read there yet, so the mod stays out of the way and says so in its log.
 - On native ports `input_hold = auto` means off: the game can respond to keys used in the list.
 - For other mods (#7): the DLL exports `achievements_toggle_list`, which opens or closes the list.
 

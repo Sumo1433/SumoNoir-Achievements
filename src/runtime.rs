@@ -782,7 +782,8 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool, nat
                                 progress = Progress::new();
                                 let _ = progress::save(&path, &progress);
                                 // what the game sends next is the save's own progress: taken quietly
-                                first_run = true;
+                                // (a native port sends only what is new)
+                                first_run = !native;
                                 quiet_until = None;
                                 log(&format!("progress reset, copy in {}", copy.display()));
                                 note = w.reset_done.to_string();
@@ -807,7 +808,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool, nat
                                     progress = Progress::from_text(&t);
                                     let _ = progress::save(&path, &progress);
                                     // what the game sends next and the copy lacks is old news: taken quietly
-                                    first_run = true;
+                                    first_run = !native;
                                     quiet_until = None;
                                     log(&format!("progress brought back from {}", p.display()));
                                     note = w.restore_done.to_string();
@@ -1080,7 +1081,7 @@ pub fn start(hook: bool) {
     let native = port.is_some();
     let kept = port.as_ref().and_then(|p| p.read());
     if let Some(port) = port {
-        log(&format!("native port ({}): reading achievements from its progress.txt, no hooks installed", port.library));
+        log(&port.about());
         let seen = kept.clone().unwrap_or_default();
         std::thread::spawn(move || port.watch(seen, tx));
     } else if hook {

@@ -192,7 +192,7 @@ To remove the mod, delete `Achievements.dll` from `mods`. Your progress and sett
 
 **LarpMoreBetter.** Keep the name `Achievements.dll` so LMB recognizes the mod. Leave LMB's `toasts = auto` to avoid duplicate notifications. New configurations use **F3** because LMB takes screenshots with **F11**. Existing bindings stay unchanged. On first launch without its own `progress.txt`, the mod imports progress from `7952987A/achievements.txt` in LMB's data folder. This file has no unlock dates.
 
-**Native ports.** Suspect Native, victory-bogdy 3.3 and newer, and Darner Native keep the achievements themselves. The mod reads them from the port's `progress.txt`, so leave the port's own achievements on. With `input_hold = auto`, input hold is off there. The port may show its own notification as well. Support is written from the ports' source code and has not been checked in the game yet.
+**Native ports.** Suspect Native, victory-bogdy 3.3 and newer, Darner Native and Clancy Native keep the achievements themselves. The mod reads them from the port's `progress.txt`, so leave the port's own achievements on. With `input_hold = auto`, input hold is off there. The port may show its own notification as well. Support is written from the ports' source code and has not been checked in the game yet. Tequila Native, CoinTosser and LarpSandwich Native are not supported yet: the mod loads there, but the list stays without new progress.
 
 **For mod authors.** `Achievements.dll` exports `void achievements_toggle_list(void)`: it opens the list, or closes it when it is open. Call it from any thread.
 

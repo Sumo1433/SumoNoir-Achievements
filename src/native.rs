@@ -8,11 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-/// The port's library, the variable that names its folder, and that folder in `%LOCALAPPDATA%`.
-const PORTS: [(&str, &str, &str); 3] = [
-    ("suspect_native.dll", "SUSPECT_NATIVE_HOME", "suspect-native"),
-    ("bogdy_native.dll", "BOGDY_HOME", "bogdy"),
-    ("darner_native.dll", "DARNER_HOME", "darner"),
+/// The port's library, and where it keeps achievements: the variable that names its folder, and that
+/// folder in `%LOCALAPPDATA%`. `None`: it keeps none the mod can read, but must not be patched either.
+type Known = (&'static str, Option<(&'static str, &'static str)>);
+const PORTS: [Known; 8] = [
+    ("suspect_native.dll", Some(("SUSPECT_NATIVE_HOME", "suspect-native"))),
+    ("bogdy_native.dll", Some(("BOGDY_HOME", "bogdy"))),
+    ("darner_native.dll", Some(("DARNER_HOME", "darner"))),
+    ("clancy_native.dll", Some(("CLANCY_HOME", "clancy"))),
+    ("tequila_native.dll", None),
+    ("hustler_game.dll", None),
+    ("cointosser_native.dll", None),
+    ("larpsandwich_native.dll", None),
 ];
 
 #[derive(Clone)]
@@ -22,8 +29,10 @@ pub struct Port {
 }
 
 fn port(loaded: impl Fn(&str) -> bool, var: impl Fn(&str) -> Option<PathBuf>, local: &Path) -> Option<Port> {
-    let (library, home, folder) = PORTS.into_iter().find(|p| loaded(p.0))?;
-    let files = var(home).into_iter().chain([local.join(folder)]).map(|d| d.join("Achievements").join("progress.txt")).collect();
+    let (library, kept) = PORTS.into_iter().find(|p| loaded(p.0))?;
+    let files = kept.map_or_else(Vec::new, |(home, folder)| {
+        var(home).into_iter().chain([local.join(folder)]).map(|d| d.join("Achievements").join("progress.txt")).collect()
+    });
     Some(Port { library, files })
 }
 
@@ -35,6 +44,18 @@ pub fn find(var: impl Fn(&str) -> Option<PathBuf>, local: &Path) -> Option<Port>
 }
 
 impl Port {
+    /// What the log says of it at the start.
+    pub fn about(&self) -> String {
+        let what = if self.files.is_empty() {
+            "it keeps no achievements the mod can read, so none will show"
+        } else if self.read().is_none() {
+            "no progress.txt yet; if it stays so, turn the port's own achievements on"
+        } else {
+            "reading achievements from its progress.txt"
+        };
+        format!("native port ({}): {what}; no hooks installed", self.library)
+    }
+
     /// What the port has kept so far. Some versions ignore their folder variable, so the file written last counts.
     pub fn read(&self) -> Option<Progress> {
         let written = |p: &&PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -84,6 +105,13 @@ mod tests {
         assert_eq!(p.read().unwrap().get(2).pct, 40);
         assert_eq!(p.read().unwrap().get(1).pct, 0);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_port_without_achievements_is_known_but_read_nowhere() {
+        let p = port(|d| d == "hustler_game.dll", |_| None, Path::new("nowhere")).unwrap();
+        assert!(p.files.is_empty() && p.read().is_none());
+        assert!(p.about().contains("none will show"));
     }
 
     #[test]
