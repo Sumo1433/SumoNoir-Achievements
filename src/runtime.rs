@@ -58,9 +58,11 @@ fn pick_dir(ach: Option<&str>, larp_data: Option<&str>, local: &Path) -> (PathBu
 
 /// Where the game keeps its saves: larp's data folder, then the default ones of larp and VIctory.
 fn save_roots() -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = ["LARP_DATA_DIR", "BOGDY_DATA_DIR", "DARNER_DATA_DIR", "VICTORY_DATA_DIR", "JAXE_DATA_DIR"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).collect();
+    let mut roots: Vec<PathBuf> = ["LARP_DATA_DIR", "BOGDY_DATA_DIR", "DARNER_DATA_DIR", "VICTORY_DATA_DIR", "JAXE_DATA_DIR", "SUSPECT_DATA_DIR", "SUSPECT_NATIVE_DATA_DIR"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).collect();
     // where larp, Vodka, bogdy and JustCity keep data when no variable is set
-    roots.extend([local().join("larp").join("data"), local().join("bogdy").join("data"), local().join("JustCity").join("data"), local().join("victory")]);
+    roots.extend([local().join("larp").join("data"), local().join("bogdy").join("data"), local().join("JustCity").join("data"), local().join("victory"),
+        local().join("Suspect").join("data"), local().join("suspect-native").join("data"), local().join("darner").join("data")]);
+    roots.extend(["SUSPECT_NATIVE_HOME", "BOGDY_HOME", "DARNER_HOME"].iter().filter_map(|k| env_path(std::env::var(k).ok().as_deref())).map(|d| d.join("data")));
     roots.into_iter().map(|d| d.join("7952987A").join("saves")).collect()
 }
 
@@ -407,7 +409,7 @@ fn toggle_key(keys: config::Keys, same_focus: bool, read: impl Fn(u8) -> u16) ->
     }
 }
 
-fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
+fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool, native: bool, kept: Option<Progress>) {
     crate::block::own_thread();
     let class = wide("LarpAchievements");
     let wc = WNDCLASSW { style: 0, wndproc, cls_extra: 0, wnd_extra: 0, instance: unsafe { GetModuleHandleW(std::ptr::null()) },
@@ -429,11 +431,13 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
         }
         log(&format!("LarpMoreBetter detected, list key: {}", config::key_name(cfg.key)));
     }
-    let hold = hook && cfg.input_hold.unwrap_or_else(|| !worldsmith_present());
+    let hold = hook && cfg.input_hold.unwrap_or_else(|| !native && !worldsmith_present());
     if hold {
         std::thread::spawn(|| crate::block::install(&log));
     } else if hook {
-        log(if cfg.input_hold.is_none() {
+        log(if cfg.input_hold.is_none() && native {
+            "native port: input hold off (auto), no input hooks installed"
+        } else if cfg.input_hold.is_none() {
             "WorldSmith detected: input hold off (auto), no input hooks installed"
         } else {
             "input_hold = off: no input hooks installed"
@@ -470,6 +474,17 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
                 }
             }
         }
+    }
+    // what a native port has kept: taken in quietly, with its dates
+    if let Some(kept) = kept {
+        let before = progress.clone();
+        progress.merge(&kept);
+        if progress != before {
+            if let Err(e) = progress::save(&path, &progress) {
+                log(&format!("could not save progress: {e}"));
+            }
+        }
+        first_run = false;
     }
     log(&format!("{} unlocked so far{}", progress.unlocked_among(&[]), if first_run { " (first run: importing quietly)" } else { "" }));
     let mut quiet_until: Option<Instant> = None;
@@ -599,6 +614,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
         let prev_pad = prev_xbox | prev_ps;
         let down = |mask: u16| b & mask == mask && prev_pad & mask != mask;
         let combo = down(cfg.pad);
+        let asked = TOGGLE.swap(false, std::sync::atomic::Ordering::Relaxed);
         let mut toggled = false;
         if let Some((got, armed_pad, t0)) = &mut pad_capture {
             let w = i18n::settings_words(lang);
@@ -681,7 +697,7 @@ fn ui(rx: Receiver<(u32, u32)>, dir: PathBuf, hook: bool, new_profile: bool) {
             }
             // the keys being recorded do nothing else
             toggled = true;
-        } else if pressed(0) || combo || (list_open && (pressed(1) || down(input::B))) {
+        } else if pressed(0) || combo || asked || (list_open && (pressed(1) || down(input::B))) {
             list_open = !list_open;
             release_guard = !list_open;
             if list_open {
@@ -1037,6 +1053,15 @@ pub fn inject(id: u32, pct: u32) {
     }
 }
 
+/// Set by [`achievements_toggle_list`], taken by the window thread.
+static TOGGLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For other mods: opens the list, or closes it when it is open. Callable from any thread; returns at once.
+#[no_mangle]
+pub extern "system" fn achievements_toggle_list() {
+    TOGGLE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Starts the mod: the hook in one thread, the windows in another.
 pub fn start(hook: bool) {
     let var = |k| std::env::var(k).ok();
@@ -1051,10 +1076,17 @@ pub fn start(hook: bool) {
     }
     let (tx, rx) = channel();
     let _ = TX.set(Mutex::new(tx.clone()));
-    if hook {
+    let port = hook.then(|| crate::native::find(|k| env_path(std::env::var(k).ok().as_deref()), &local())).flatten();
+    let native = port.is_some();
+    let kept = port.as_ref().and_then(|p| p.read());
+    if let Some(port) = port {
+        log(&format!("native port ({}): reading achievements from its progress.txt, no hooks installed", port.library));
+        let seen = kept.clone().unwrap_or_default();
+        std::thread::spawn(move || port.watch(seen, tx));
+    } else if hook {
         std::thread::spawn(move || crate::hook::install(tx, &log));
     }
-    std::thread::spawn(move || ui(rx, dir, hook, new_profile));
+    std::thread::spawn(move || ui(rx, dir, hook, new_profile, native, kept));
 }
 
 #[no_mangle]

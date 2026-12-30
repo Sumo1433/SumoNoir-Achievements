@@ -54,6 +54,17 @@ impl Progress {
         false
     }
 
+    /// Takes over what another record has further, with its dates.
+    pub fn merge(&mut self, other: &Progress) {
+        for (id, o) in &other.items {
+            let e = self.items.entry(*id).or_default();
+            e.pct = e.pct.max(o.pct);
+            if !e.unlocked() {
+                e.unlocked_at = o.unlocked_at;
+            }
+        }
+    }
+
     /// Unlocked count among `ids` (or among all kept ids when `ids` is empty).
     pub fn unlocked_among(&self, ids: &[u32]) -> usize {
         if ids.is_empty() {

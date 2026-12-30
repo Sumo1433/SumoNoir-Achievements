@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Плашки при получении достижений, список с прогрессом и чек-лист 100% самой игры, прямо в игре.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-3.2.1-b88cf0" alt="Версия 3.2.1"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-3.2.2-b88cf0" alt="Версия 3.2.2"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-e8bc62" alt="Лицензия: MIT"></a>
     <img src="https://img.shields.io/badge/%D0%BF%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows-648ed6" alt="Платформа: Windows">
   </p>
@@ -191,6 +191,10 @@
 </details>
 
 **LarpMoreBetter.** Оставьте имя `Achievements.dll`, чтобы LMB распознал мод. В режиме `toasts = auto` сам порт отключает дублирующие плашки. При создании конфигурации мод назначает **F3**, поскольку **F11** в LMB делает скриншот. Существующие настройки сохраняются. При первом запуске без своего `progress.txt` мод читает `7952987A/achievements.txt` из папки данных LMB. Даты в этом файле отсутствуют.
+
+**Нативные порты.** Suspect Native, victory-bogdy 3.3 и новее и Darner Native ведут достижения сами. Мод читает их из `progress.txt` порта, поэтому не отключайте достижения в самом порте. При `input_hold = auto` блокировка ввода там выключена. Порт может показывать и свою плашку. Поддержка написана по исходному коду портов и в игре ещё не проверена.
+
+**Авторам модов.** `Achievements.dll` экспортирует `void achievements_toggle_list(void)`: функция открывает список, а если он открыт, закрывает. Вызывать можно из любого потока.
 
 **WorldSmith.** Положите оба мода в одну папку. При `input_hold = auto` Achievements обнаружит WorldSmith и оставит ему управление вводом. Если тренер переименован или загружается отдельно, укажите `input_hold = off` в `config.ini` и перезапустите игру. При отключённой блокировке нажатия в списке достижений могут доходить до игры. Чтобы принудительно включить блокировку, выберите `on`.
 

@@ -140,7 +140,7 @@ fn from_game_file(log: &dyn Fn(&str), checked: &mut HashSet<PathBuf>) -> Option<
     let var = |k| std::env::var_os(k).map(PathBuf::from);
     // `run <game.exe>`: the folder of the game named on the command line, for launchers that set no variable
     let named = std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.is_file()).and_then(|p| p.parent().map(PathBuf::from));
-    let dirs = [var("LARP_GAME_DIR"), var("BOGDY_GAME_DIR"), var("VICTORY_GAME_DIR"), named, std::env::current_dir().ok()];
+    let dirs = [var("LARP_GAME_DIR"), var("SUSPECT_GAME_DIR"), var("BOGDY_GAME_DIR"), var("VICTORY_GAME_DIR"), named, std::env::current_dir().ok()];
     for dir in dirs.into_iter().flatten() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let p = e.path();

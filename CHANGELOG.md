@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.2 (December 2026)
+
+- Native ports (#9, #10): Suspect Native, victory-bogdy 3.3 and newer, and Darner Native. These run the game as a PC program and keep its achievements themselves, so the mod now reads them from the port's `progress.txt` and installs no hooks there. What you already have is taken over with its dates.
+- On native ports `input_hold = auto` means off: the game can respond to keys used in the list.
+- For other mods (#7): the DLL exports `achievements_toggle_list`, which opens or closes the list.
+
 ## 3.2.1 (December 2026)
 
 - LarpMoreBetter 0.8.0 (#5). New configurations use F3 so F11 stays available for screenshots. On first use, the mod imports existing progress from LMB's `achievements.txt` without showing unlock notifications.

@@ -3,7 +3,7 @@
   <h1>SumoNoir Achievements</h1>
   <p>Unlock notifications, a progress list and the game's 100% checklist, right in the game.</p>
   <p>
-    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.2.1-b88cf0" alt="Version 3.2.1"></a>
+    <a href="https://github.com/Sumo1433/SumoNoir-Achievements/releases"><img src="https://img.shields.io/badge/version-3.2.2-b88cf0" alt="Version 3.2.2"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8bc62" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/platform-Windows-648ed6" alt="Platform: Windows">
   </p>
@@ -191,6 +191,10 @@ To remove the mod, delete `Achievements.dll` from `mods`. Your progress and sett
 </details>
 
 **LarpMoreBetter.** Keep the name `Achievements.dll` so LMB recognizes the mod. Leave LMB's `toasts = auto` to avoid duplicate notifications. New configurations use **F3** because LMB takes screenshots with **F11**. Existing bindings stay unchanged. On first launch without its own `progress.txt`, the mod imports progress from `7952987A/achievements.txt` in LMB's data folder. This file has no unlock dates.
+
+**Native ports.** Suspect Native, victory-bogdy 3.3 and newer, and Darner Native keep the achievements themselves. The mod reads them from the port's `progress.txt`, so leave the port's own achievements on. With `input_hold = auto`, input hold is off there. The port may show its own notification as well. Support is written from the ports' source code and has not been checked in the game yet.
+
+**For mod authors.** `Achievements.dll` exports `void achievements_toggle_list(void)`: it opens the list, or closes it when it is open. Call it from any thread.
 
 **WorldSmith.** Put both mods in the same folder. With `input_hold = auto`, Achievements detects WorldSmith and leaves input handling to the trainer. If you renamed the trainer or load it separately, set `input_hold = off` in `config.ini` and restart the game. With input hold off, the game can respond to keys used in the achievement list. Set it to `on` to force input hold.
 
