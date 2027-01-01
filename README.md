@@ -104,7 +104,7 @@ The pictures are real renders of the mod with sample progress. The background is
 
 ### Screenshots from the game
 
-Taken in larp 1.3.0 with a real save, CptnTrainer in the same `mods` folder.
+Taken in larp 1.3.0 with a real save, [CptnTrainer](https://github.com/CptnMathh/CptnTrainer) in the same `mods` folder.
 
 | Own | 100% tab |
 |---|---|
